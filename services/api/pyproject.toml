@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sumer-api"
+version = "0.1.0"
+description = "Sumer Measure — Engineering Survey & Quantity Management API"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.7",
+    "ezdxf>=1.3",
+    "openpyxl>=3.1",
+    "reportlab>=4.2",
+    "arabic-reshaper>=3.0",
+    "python-bidi>=0.6",
+    "sumer-calc>=0.1.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["sumer_api*"]

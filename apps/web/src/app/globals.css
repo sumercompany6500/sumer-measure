@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+:root {
+  --bg-obsidian: #080c12;
+  --bg-surface: #111722;
+  --bg-elevated: #172030;
+  --border-hairline: #222e42;
+  --ink-primary: #f8fafc;
+  --ink-secondary: #94a3b8;
+  --accent-amber: #f59e0b;
+  --accent-sky: #38bdf8;
+  --accent-emerald: #10b981;
+  --accent-crimson: #ef4444;
+}
+
+body {
+  background: var(--bg-obsidian);
+  color: var(--ink-primary);
+  font-family: "SamsungOneArabic", "IBM Plex Sans Arabic", "Noto Sans Arabic", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.font-metric {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native <dialog> scroll containment & precision dark sheet */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: 1.25rem;
+  padding: 0;
+  max-inline-size: min(440px, 92vw);
+  inline-size: 100%;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: 0 28px 60px -15px rgb(0 0 0 / 0.75);
+}
+
+dialog::backdrop {
+  background: rgb(4 7 12 / 0.78);
+  backdrop-filter: blur(6px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Clean dark precision table */
+.precision-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(480px, 60dvh);
+  border: 1px solid var(--border-hairline);
+  border-radius: 1rem;
+  background: var(--bg-surface);
+}
+
+.precision-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.precision-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.precision-table thead th {
+  background: #0d131d;
+  color: #94a3b8;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 0.7rem 0.75rem;
+  text-align: start;
+  white-space: nowrap;
+  border-block-end: 1px solid var(--border-hairline);
+}
+
+.precision-table tbody td {
+  padding: 0.65rem 0.75rem;
+  border-block-end: 1px solid #182130;
+  font-size: 0.82rem;
+  vertical-align: middle;
+}
+
+.precision-table tbody tr:last-child td {
+  border-block-end: none;
+}
+
+/* Safe-area padding for Samsung Galaxy S24 Ultra gesture bar */
+.safe-bottom {
+  padding-block-end: max(0.5rem, env(safe-area-inset-bottom));
+}
