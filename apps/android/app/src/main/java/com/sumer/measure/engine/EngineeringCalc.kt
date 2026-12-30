@@ -28,6 +28,13 @@ enum class ArMeasureMode(val labelAr: String, val labelEn: String) {
     HEIGHT_WALL("ارتفاع جدار", "Height")
 }
 
+enum class DisplayUnit(val shortLabel: String, val labelAr: String) {
+    METERS("m", "متر"),
+    CENTIMETERS("cm", "سم"),
+    MILLIMETERS("mm", "مم"),
+    IMPERIAL("ft/in", "قدم/إنش")
+}
+
 data class Vec3(val x: Float, val y: Float, val z: Float)
 
 data class SidewalkStationModel(
@@ -228,5 +235,53 @@ object EngineeringCalc {
             else -> netAreaM2
         }
         return base * (1.0 + max(0.0, wastePct) / 100.0)
+    }
+
+    /** Instant unit formatter supporting m, cm, mm, and imperial ft/in (Apple Measure + AR Ruler). */
+    fun formatLength(meters: Double, unit: DisplayUnit): String {
+        val safe = max(0.0, meters)
+        return when (unit) {
+            DisplayUnit.METERS -> String.format("%.2f m", safe)
+            DisplayUnit.CENTIMETERS -> String.format("%.1f cm", safe * 100.0)
+            DisplayUnit.MILLIMETERS -> String.format("%.0f mm", safe * 1000.0)
+            DisplayUnit.IMPERIAL -> {
+                val totalInches = safe * 39.37007874
+                val feet = (totalInches / 12.0).toInt()
+                val remInches = totalInches - feet * 12.0
+                if (feet > 0) String.format("%d' %.1f\"", feet, remInches) else String.format("%.1f\"", remInches)
+            }
+        }
+    }
+
+    fun formatArea(areaM2: Double, unit: DisplayUnit): String {
+        val safe = max(0.0, areaM2)
+        return when (unit) {
+            DisplayUnit.IMPERIAL -> String.format("%.2f ft²", safe * 10.7639104)
+            DisplayUnit.CENTIMETERS -> String.format("%.0f cm²", safe * 10000.0)
+            else -> String.format("%.2f m²", safe)
+        }
+    }
+
+    /**
+     * Trigonometric remote horizontal distance from eye-level height and downward pitch angle
+     * (baseElevationDeg < 0 when aiming down at ground base).
+     */
+    fun remoteHorizontalDistance(eyeHeightM: Double, baseElevationDeg: Double): Double? {
+        if (eyeHeightM <= 0.1) return null
+        val depressionDeg = -baseElevationDeg
+        if (depressionDeg < 0.5 || depressionDeg > 89.0) return null
+        val dist = eyeHeightM / kotlin.math.tan(Math.toRadians(depressionDeg))
+        return if (dist.isFinite() && dist > 0.0) dist else null
+    }
+
+    /**
+     * Trigonometric remote object height from eye height, locked horizontal distance to base,
+     * and elevation angle to the object's top (topElevationDeg may be negative, zero, or positive).
+     */
+    fun remoteObjectHeight(eyeHeightM: Double, horizontalDistanceM: Double, topElevationDeg: Double): Double? {
+        if (eyeHeightM <= 0.1 || horizontalDistanceM <= 0.0) return null
+        if (topElevationDeg < -89.0 || topElevationDeg > 89.0) return null
+        val h = eyeHeightM + horizontalDistanceM * kotlin.math.tan(Math.toRadians(topElevationDeg))
+        return if (h.isFinite() && h >= 0.0) h else null
     }
 }

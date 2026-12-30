@@ -34,30 +34,32 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.8"
-      - name: Run Kotlin EngineeringCalc Unit Tests & Build Galaxy S24 Ultra v2.0 APK
+      - name: Run Kotlin EngineeringCalc Unit Tests & Build Galaxy S24 Ultra v3.0 APK
         working-directory: apps/android
         run: gradle testDebugUnitTest assembleDebug --no-daemon
       - name: Rename APK for clear installation on Galaxy S24 Ultra
         run: |
-          cp apps/android/app/build/outputs/apk/debug/app-debug.apk SumerMeasure-v2.0-GalaxyS24Ultra-ARCore.apk
+          cp apps/android/app/build/outputs/apk/debug/app-debug.apk SumerMeasure-v3.0-GalaxyS24Ultra-ARCore.apk
       - name: Upload Galaxy S24 Ultra ARCore APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SumerMeasure-v2.0-GalaxyS24Ultra-ARCore-APK
-          path: SumerMeasure-v2.0-GalaxyS24Ultra-ARCore.apk
-      - name: Publish v2.0 Release Asset for Direct Phone Download
+          name: SumerMeasure-v3.0-GalaxyS24Ultra-ARCore-APK
+          path: SumerMeasure-v3.0-GalaxyS24Ultra-ARCore.apk
+      - name: Publish v3.0 Release Asset for Direct Phone Download
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0-s24ultra
-          name: "Sumer Measure v2.0 — Samsung Galaxy S24 Ultra (Swiss Leica UI + Persistent ARCore)"
+          tag_name: v3.0.0-s24ultra
+          name: "Sumer Measure v3.0 — Apple Measure + AR Ruler + Spirit Level + Civil Survey (S24 Ultra)"
           body: |
-            **Sumer Measure v2.0 for Samsung Galaxy S24 Ultra**
-            - **Swiss Industrial / Leica & Apple Measure UI**: Daylight Field Mode (Snow White + Laser Red `#D92D20`) + 1-tap True OLED Dark Mode (`#090A0D`).
-            - **Bespoke Sumer Measure App Logo**: Custom Ziggurat + Optical Crosshair launcher icon.
-            - **Upgraded Native ARCore Engine**: Automatic floor/wall/inclined plane detection, persistent 3D spatial anchors (`PushPin`), tracking-loss capture lock, walking odometry drift guard (`>15 m`), and One UI `ModalBottomSheet` for anchors & Bluetooth Laser projection.
-            - **Simplified 2-Card Hero KPIs + Architectural CAD 2D Blueprint** with drafting grid, dimension arrowheads, and `L = total length` callout bar.
+            **Sumer Measure v3.0 for Samsung Galaxy S24 Ultra**
+            Combines Apple Measure (`القياس`) + AR Measure Ruler (`com.lixiangdong.ruller`) + Civil Engineering Surveying:
+            - **Apple Measure AR Experience**: Inline midpoint dimension pills directly on every 3D line, automatic rectangular surface detection & 1-tap area capture, orthogonal H/V alignment guides (`0° / 90°`) with haptic snap, persistent 3D spatial anchors, 1-tap unit switcher (`m / cm / mm / ft-in`), and native Android Share report.
+            - **Camera Height & Distance Sighting**: Live Camera2 viewfinder + hardware IMU pitch trigonometry to measure distant buildings, trees, poles, and curbs (`Base -> Top`) beyond ARCore's 5 m depth limit.
+            - **Digital Spirit Level & 2D Bubble Protractor**: Auto-switches between 2D flat surface bubble and 1D wall/horizon level with emerald `0.0°` haptic lock + Galaxy S24 Ultra camera-bump zero calibration.
+            - **1:1 True-Scale Physical Caliper Ruler**: Calibrated to Galaxy S24 Ultra physical DPI (`mm / cm / in`) with dual draggable Leica-red calipers.
+            - **Civil Engineering Suite**: Variable-spacing sidewalk survey, 2D CAD Blueprint with dimension arrows, 20 BOQ modules, and Swiss Industrial Daylight + OLED Dark themes.
 
-            Download `SumerMeasure-v2.0-GalaxyS24Ultra-ARCore.apk` directly on your Galaxy S24 Ultra and install.
-          files: SumerMeasure-v2.0-GalaxyS24Ultra-ARCore.apk
+            Download `SumerMeasure-v3.0-GalaxyS24Ultra-ARCore.apk` directly on your Galaxy S24 Ultra and install.
+          files: SumerMeasure-v3.0-GalaxyS24Ultra-ARCore.apk
           make_latest: true

@@ -80,6 +80,9 @@ data class ArLiveSnapshot(
     val detectedSurface: DetectedSurfaceKind = DetectedSurfaceKind.SCANNING,
     val surfaceTiltDeg: Double = 0.0,
     val suggestedPlaneExtentM: Pair<Double, Double>? = null,
+    val detectedRectCorners2D: List<ProjectedAnchor2D> = emptyList(),
+    val isOrthogonallyAligned: Boolean = false,
+    val orthogonalLabel: String = "",
     val hitSourceLabel: String = "Scanning",
     val anchorCount: Int = 0,
     val projectedAnchors: List<ProjectedAnchor2D> = emptyList(),
@@ -325,6 +328,7 @@ class ArCoreMeasurementController(
             var surfaceKind = DetectedSurfaceKind.SCANNING
             var tiltDeg = 0.0
             var planeExtent: Pair<Double, Double>? = null
+            var rectCorners2D: List<ProjectedAnchor2D> = emptyList()
             var hitSource = "Scanning"
             var reticleWorld: Vec3? = null
 
@@ -350,7 +354,27 @@ class ArCoreMeasurementController(
                     val tr = bestHit.trackable
                     if (tr is Plane) {
                         hitSource = "AR Plane"
-                        planeExtent = Pair(tr.extentX.toDouble(), tr.extentZ.toDouble())
+                        val exX = tr.extentX
+                        val exZ = tr.extentZ
+                        planeExtent = Pair(exX.toDouble(), exZ.toDouble())
+                        if (exX >= 0.12f && exZ >= 0.12f) {
+                            val hx = exX * 0.5f
+                            val hz = exZ * 0.5f
+                            val centerPose = tr.centerPose
+                            val localCorners = listOf(
+                                floatArrayOf(-hx, 0f, -hz),
+                                floatArrayOf(hx, 0f, -hz),
+                                floatArrayOf(hx, 0f, hz),
+                                floatArrayOf(-hx, 0f, hz)
+                            )
+                            val projected = localCorners.map { lc ->
+                                val wc = centerPose.transformPoint(lc)
+                                projectWorldPoint(Vec3(wc[0], wc[1], wc[2]), true)
+                            }
+                            if (projected.all { it.visible }) {
+                                rectCorners2D = projected
+                            }
+                        }
                         surfaceKind = when (tr.type) {
                             Plane.Type.HORIZONTAL_UPWARD_FACING -> DetectedSurfaceKind.FLOOR_HORIZONTAL
                             Plane.Type.HORIZONTAL_DOWNWARD_FACING -> DetectedSurfaceKind.CEILING_HORIZONTAL
@@ -367,7 +391,6 @@ class ArCoreMeasurementController(
 
                     if (captureRequested.getAndSet(false)) {
                         if (currentMode == ArMeasureMode.SIDEWALK_WIDTH && activeAnchors.size >= 2) {
-                            // Auto-persist previous width pair before starting next width station
                             persistentGroups.add(
                                 StoredAnchorGroup(
                                     id = UUID.randomUUID().toString().take(8),
@@ -396,11 +419,30 @@ class ArCoreMeasurementController(
             val previewDist = if (activeWorlds.isNotEmpty() && reticleWorld != null) {
                 computeModeDistance(currentMode, activeWorlds.last(), reticleWorld)
             } else null
+
+            // Orthogonal H/V alignment guide detection (Apple Measure magnetic guide feel)
+            var orthoAligned = false
+            var orthoLabel = ""
+            if (activeWorlds.isNotEmpty() && reticleWorld != null) {
+                val lastW = activeWorlds.last()
+                val horizSpan = EngineeringCalc.horizontalDistanceXZ(lastW, reticleWorld)
+                val vertSpan = EngineeringCalc.verticalHeightY(lastW, reticleWorld)
+                if (horizSpan + vertSpan > 0.08) {
+                    val elevDeg = Math.toDegrees(kotlin.math.atan2(vertSpan, horizSpan.coerceAtLeast(1e-5)))
+                    if (elevDeg <= 2.5) {
+                        orthoAligned = true
+                        orthoLabel = "0°"
+                    } else if (abs(90.0 - elevDeg) <= 2.5) {
+                        orthoAligned = true
+                        orthoLabel = "90°"
+                    }
+                }
+            }
+
             val polygonArea = if (currentMode == ArMeasureMode.POLYGON_AREA && activeWorlds.size >= 3) {
                 EngineeringCalc.polygonAreaXZ(activeWorlds)
             } else null
 
-            // Project all persistent spatially-anchored measurement groups (stay fixed in world space!)
             var allReliable = isTracking
             val persistentOverlays = persistentGroups.map { grp ->
                 val projPts = grp.anchors.map { projectAnchor(it) }
@@ -432,6 +474,9 @@ class ArCoreMeasurementController(
                     detectedSurface = surfaceKind,
                     surfaceTiltDeg = tiltDeg,
                     suggestedPlaneExtentM = planeExtent,
+                    detectedRectCorners2D = rectCorners2D,
+                    isOrthogonallyAligned = orthoAligned,
+                    orthogonalLabel = orthoLabel,
                     hitSourceLabel = hitSource,
                     anchorCount = activeWorlds.size,
                     projectedAnchors = projectedActive,
@@ -460,7 +505,10 @@ class ArCoreMeasurementController(
     private fun projectAnchor(anchor: Anchor): ProjectedAnchor2D {
         val reliable = anchor.trackingState == TrackingState.TRACKING
         val p = anchor.pose
-        val world = Vec3(p.tx(), p.ty(), p.tz())
+        return projectWorldPoint(Vec3(p.tx(), p.ty(), p.tz()), reliable)
+    }
+
+    private fun projectWorldPoint(world: Vec3, reliable: Boolean): ProjectedAnchor2D {
         val worldVec = floatArrayOf(world.x, world.y, world.z, 1f)
         val clip = FloatArray(4)
         Matrix.multiplyMV(clip, 0, vpMatrix, 0, worldVec, 0)

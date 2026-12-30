@@ -1,6 +1,10 @@
 package com.sumer.measure.ui.screens
 
 import android.app.Activity
+import android.content.Intent
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.opengl.GLSurfaceView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -25,11 +29,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -40,11 +46,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,10 +62,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -67,6 +81,8 @@ import com.sumer.measure.R
 import com.sumer.measure.ar.ArCoreMeasurementController
 import com.sumer.measure.ar.ArLiveSnapshot
 import com.sumer.measure.engine.ArMeasureMode
+import com.sumer.measure.engine.DisplayUnit
+import com.sumer.measure.engine.EngineeringCalc
 import com.sumer.measure.engine.MeasurementMethod
 import com.sumer.measure.ui.theme.AlertCrimson
 import com.sumer.measure.ui.theme.LaserRed
@@ -77,10 +93,18 @@ import com.sumer.measure.ui.theme.WarningAmber
 import kotlin.math.cos
 import kotlin.math.sin
 
+private data class CapturedRectRecord(
+    val id: String,
+    val lengthM: Double,
+    val widthM: Double,
+    val areaM2: Double
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArCameraScreen(
     isArabic: Boolean,
+    displayUnit: DisplayUnit,
     hasCameraPermission: Boolean,
     suggestedNextStationM: Double,
     onRequestCameraPermission: () -> Unit,
@@ -89,16 +113,27 @@ fun ArCameraScreen(
     val pal = SumerTheme.palette
     val context = LocalContext.current
     val activity = context as Activity
+    val haptic = LocalHapticFeedback.current
     var snapshot by remember { mutableStateOf(ArLiveSnapshot()) }
     var selectedMode by remember { mutableStateOf(ArMeasureMode.SIDEWALK_WIDTH) }
     var stationInput by remember(suggestedNextStationM) {
         mutableStateOf(String.format("%.2f", suggestedNextStationM))
     }
 
-    // One UI / Apple Measure Slide-Up Bottom Sheet for Persistent Anchors & Laser Instruments
+    // Apple Measure-style captured auto-rectangles & One UI Bottom Sheet
+    var capturedRects by remember { mutableStateOf(listOf<CapturedRectRecord>()) }
     var showToolsSheet by remember { mutableStateOf(false) }
     var laserSlopeInput by remember { mutableStateOf("2.150") }
     var laserTiltInput by remember { mutableStateOf("3.5") }
+
+    // Tactile haptic snap feedback whenever line aligns horizontally (0°) or vertically (90°)
+    var prevOrtho by remember { mutableStateOf(false) }
+    LaunchedEffect(snapshot.isOrthogonallyAligned) {
+        if (snapshot.isOrthogonallyAligned && !prevOrtho) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        prevOrtho = snapshot.isOrthogonallyAligned
+    }
 
     if (!hasCameraPermission) {
         Box(
@@ -137,9 +172,9 @@ fun ArCameraScreen(
                     )
                     Text(
                         text = if (isArabic) {
-                            "يستخدم سومر ميجر كاميرا Galaxy S24 Ultra مع مستشعر العمق ARCore Depth للكشف التلقائي عن الأسطح وتثبيت المراسي المكانية بدقة."
+                            "يستخدم سومر ميجر كاميرا Galaxy S24 Ultra مع ARCore Depth للكشف التلقائي عن الأسطح والمستطيلات وتثبيت المراسي المكانية بدقة."
                         } else {
-                            "Sumer Measure uses your Galaxy S24 Ultra camera with ARCore Depth API for automatic plane snapping and persistent 3D spatial anchors."
+                            "Sumer Measure uses your Galaxy S24 Ultra camera with ARCore Depth API for automatic rectangle & plane snapping and persistent 3D anchors."
                         },
                         color = pal.inkSecondary,
                         fontSize = 13.sp
@@ -190,15 +225,40 @@ fun ArCameraScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. Leica / Apple Measure Vector Overlay (Persistent Anchors + Active Lines + Optical Reticle)
+        // 2. Apple Measure + Leica Vector Overlay (Auto-Rect + Inline Midpoint Labels + Persistent Anchors + Optical Guides)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val dashEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 10f), 0f)
+            val guideDash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
 
-            // 2a. Render all PERSISTENT 3D anchored measurements (stay fixed in physical space!)
+            // 2a. Apple Measure Auto-Detected Rectangular Surface Highlight
+            val rectPts = snapshot.detectedRectCorners2D
+            if (rectPts.size == 4 && snapshot.anchorCount == 0 && snapshot.suggestedPlaneExtentM != null) {
+                val poly = Path().apply {
+                    moveTo(rectPts[0].xPx, rectPts[0].yPx)
+                    lineTo(rectPts[1].xPx, rectPts[1].yPx)
+                    lineTo(rectPts[2].xPx, rectPts[2].yPx)
+                    lineTo(rectPts[3].xPx, rectPts[3].yPx)
+                    close()
+                }
+                drawPath(poly, color = Color(0x2838BDF8))
+                drawPath(poly, color = Color(0xCC38BDF8), style = Stroke(width = 3.5f, pathEffect = dashEffect))
+                val (rx, rz) = snapshot.suggestedPlaneExtentM!!
+                val midX = rectPts.map { it.xPx }.average().toFloat()
+                val midY = rectPts.map { it.yPx }.average().toFloat()
+                drawInlineDimensionPill(
+                    text = "${EngineeringCalc.formatLength(rx, displayUnit)} × ${EngineeringCalc.formatLength(rz, displayUnit)}",
+                    cx = midX,
+                    cy = midY,
+                    bgArgb = 0xD80A2540.toInt(),
+                    strokeArgb = 0xFF38BDF8.toInt()
+                )
+            }
+
+            // 2b. Render all PERSISTENT 3D anchored measurements WITH inline midpoint dimension pills
             snapshot.persistentMeasurements.forEach { pm ->
                 val pPts = pm.projectedPoints
-                val lineColor = if (pm.reliable) Color.White.copy(alpha = 0.9f) else WarningAmber
+                val lineColor = if (pm.reliable) Color.White.copy(alpha = 0.92f) else WarningAmber
                 for (i in 0 until pPts.size - 1) {
                     val a = pPts[i]
                     val b = pPts[i + 1]
@@ -211,6 +271,22 @@ fun ArCameraScreen(
                         )
                     }
                 }
+                if (pPts.size >= 2 && pPts.first().visible && pPts.last().visible) {
+                    val midX = (pPts.first().xPx + pPts.last().xPx) * 0.5f
+                    val midY = (pPts.first().yPx + pPts.last().yPx) * 0.5f
+                    val formatted = if (pm.areaM2 != null) {
+                        EngineeringCalc.formatArea(pm.areaM2, displayUnit)
+                    } else {
+                        EngineeringCalc.formatLength(pm.numericMeters, displayUnit)
+                    }
+                    drawInlineDimensionPill(
+                        text = formatted,
+                        cx = midX,
+                        cy = midY - 22f,
+                        bgArgb = 0xE0090A0D.toInt(),
+                        strokeArgb = if (pm.locked) 0xFF10B981.toInt() else 0xFFFFFFFF.toInt()
+                    )
+                }
                 pPts.forEach { pt ->
                     if (pt.visible) {
                         drawCircle(color = Color.White, radius = 11f, center = Offset(pt.xPx, pt.yPx))
@@ -219,8 +295,9 @@ fun ArCameraScreen(
                 }
             }
 
-            // 2b. Render active measurement lines
+            // 2c. Render active measurement segments WITH Apple Measure inline midpoint labels
             val pts = snapshot.projectedAnchors
+            val segs = snapshot.segmentDistancesM
             for (i in 0 until pts.size - 1) {
                 val p1 = pts[i]
                 val p2 = pts[i + 1]
@@ -229,21 +306,49 @@ fun ArCameraScreen(
                         color = Color.White,
                         start = Offset(p1.xPx, p1.yPx),
                         end = Offset(p2.xPx, p2.yPx),
-                        strokeWidth = 6f
+                        strokeWidth = 6.5f
+                    )
+                    if (i < segs.size) {
+                        drawInlineDimensionPill(
+                            text = EngineeringCalc.formatLength(segs[i], displayUnit),
+                            cx = (p1.xPx + p2.xPx) * 0.5f,
+                            cy = (p1.yPx + p2.yPx) * 0.5f - 24f,
+                            bgArgb = 0xEBFFFFFF.toInt(),
+                            strokeArgb = 0xFFD92D20.toInt(),
+                            textArgb = 0xFF111318.toInt()
+                        )
+                    }
+                }
+            }
+
+            // 2d. Live dashed rubber-band line + Apple Measure Orthogonal H/V Alignment Guide Lines
+            if (pts.isNotEmpty() && pts.last().visible && snapshot.surfaceLocked) {
+                val last = pts.last()
+                val rubberColor = if (snapshot.isOrthogonallyAligned) VerifiedEmerald else LaserRedBright
+                drawLine(
+                    color = rubberColor,
+                    start = Offset(last.xPx, last.yPx),
+                    end = center,
+                    strokeWidth = 5.5f,
+                    pathEffect = dashEffect
+                )
+                if (snapshot.isOrthogonallyAligned) {
+                    // Subtle magnetic alignment cross-guides across reticle
+                    drawLine(VerifiedEmerald.copy(alpha = 0.55f), Offset(0f, center.y), Offset(size.width, center.y), 2f, pathEffect = guideDash)
+                    drawLine(VerifiedEmerald.copy(alpha = 0.55f), Offset(center.x, 0f), Offset(center.x, size.height), 2f, pathEffect = guideDash)
+                }
+                snapshot.previewDistanceM?.let { liveM ->
+                    drawInlineDimensionPill(
+                        text = EngineeringCalc.formatLength(liveM, displayUnit) +
+                            if (snapshot.isOrthogonallyAligned) " · ${snapshot.orthogonalLabel}" else "",
+                        cx = (last.xPx + center.x) * 0.5f,
+                        cy = (last.yPx + center.y) * 0.5f - 26f,
+                        bgArgb = 0xEC090A0D.toInt(),
+                        strokeArgb = if (snapshot.isOrthogonallyAligned) 0xFF10B981.toInt() else 0xFFEF4444.toInt()
                     )
                 }
             }
-            // Live dashed rubber-band line from last anchor to center reticle
-            if (pts.isNotEmpty() && pts.last().visible && snapshot.surfaceLocked) {
-                val last = pts.last()
-                drawLine(
-                    color = LaserRedBright,
-                    start = Offset(last.xPx, last.yPx),
-                    end = center,
-                    strokeWidth = 5f,
-                    pathEffect = dashEffect
-                )
-            }
+
             // Active anchor endpoint dots
             for (p in pts) {
                 if (p.visible) {
@@ -252,9 +357,10 @@ fun ArCameraScreen(
                 }
             }
 
-            // 2c. Leica / Apple Measure Center Optical Reticle
+            // 2e. Leica / Apple Measure Center Optical Reticle
             val ringColor = when {
                 !snapshot.isTracking -> AlertCrimson.copy(alpha = 0.75f)
+                snapshot.isOrthogonallyAligned -> VerifiedEmerald
                 snapshot.surfaceLocked -> LaserRedBright
                 else -> Color.White.copy(alpha = 0.55f)
             }
@@ -265,7 +371,6 @@ fun ArCameraScreen(
                 center = center,
                 style = Stroke(width = 3.2f)
             )
-            // Precision crosshair ticks
             val tickLen = 14f
             drawLine(ringColor, Offset(center.x - reticleRadius - tickLen, center.y), Offset(center.x - reticleRadius + 4f, center.y), 2.5f)
             drawLine(ringColor, Offset(center.x + reticleRadius - 4f, center.y), Offset(center.x + reticleRadius + tickLen, center.y), 2.5f)
@@ -274,7 +379,7 @@ fun ArCameraScreen(
             drawCircle(color = Color.White, radius = 5f, center = center)
         }
 
-        // 3. Top Translucent Leica HUD: Single Mode Bar + Automatic Surface & Drift Telemetry
+        // 3. Top Translucent Leica HUD: Single Mode Bar + Automatic Surface & Auto-Rect Telemetry
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -317,7 +422,6 @@ fun ArCameraScreen(
                 }
             }
 
-            // Auto Surface Classification & Tracking Telemetry Strip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -328,7 +432,7 @@ fun ArCameraScreen(
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color(0xD4090A0D))
                         .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -342,9 +446,9 @@ fun ArCameraScreen(
                     Text(
                         text = when {
                             snapshot.errorMessage != null -> snapshot.errorMessage!!
-                            !snapshot.isTracking -> if (isArabic) "فقدان التتبع — تم قفل الالتقاط" else "Tracking Lost — Capture Locked"
+                            !snapshot.isTracking -> if (isArabic) "فقدان التتبع — تم قفل الالتقاط" else "Tracking Lost — Locked"
                             snapshot.surfaceLocked -> "$surfText (${String.format("%.0f°", snapshot.surfaceTiltDeg)}) · ${if (snapshot.rawDepthSupported) "Raw Depth" else "ARCore"}"
-                            else -> if (isArabic) "حرّك الكاميرا ببطء لمسح السطح..." else "Move slowly to detect plane..."
+                            else -> if (isArabic) "حرّك الكاميرا لمسح السطح..." else "Move slowly to detect plane..."
                         },
                         color = Color.White,
                         fontSize = 11.sp,
@@ -352,7 +456,6 @@ fun ArCameraScreen(
                     )
                 }
 
-                // Live Polygon Area or Persistent Anchor Count pill
                 if (snapshot.livePolygonAreaM2 != null) {
                     Box(
                         modifier = Modifier
@@ -361,13 +464,14 @@ fun ArCameraScreen(
                             .padding(horizontal = 11.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = String.format("%.2f m²", snapshot.livePolygonAreaM2),
+                            text = EngineeringCalc.formatArea(snapshot.livePolygonAreaM2!!, displayUnit),
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
-                } else if (snapshot.persistentMeasurements.isNotEmpty()) {
+                } else if (snapshot.persistentMeasurements.isNotEmpty() || capturedRects.isNotEmpty()) {
+                    val totalSaved = snapshot.persistentMeasurements.size + capturedRects.size
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
@@ -377,7 +481,7 @@ fun ArCameraScreen(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (isArabic) "${snapshot.persistentMeasurements.size} مثبت" else "${snapshot.persistentMeasurements.size} Pinned",
+                            text = if (isArabic) "$totalSaved قياس" else "$totalSaved Saved",
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -386,7 +490,7 @@ fun ArCameraScreen(
                 }
             }
 
-            // Walking Drift Warning Banner (> 15 m continuous AR walk) or Auto-Estimated Plane Extent
+            // Walking Drift Warning Banner OR Apple Measure 1-Tap Auto-Rectangle Capture Pill
             if (snapshot.driftWarningActive) {
                 Row(
                     modifier = Modifier
@@ -400,30 +504,47 @@ fun ArCameraScreen(
                     Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(16.dp))
                     Text(
                         text = if (isArabic) {
-                            String.format("مسافة المشي %.1f م — يُنصح بالتحقق بنقطة مرجعية أو ليزر لتفادي انحراف VIO", snapshot.walkedOdometryM)
+                            String.format("مسافة المشي %.1f م — يُنصح بالتحقق بنقطة مرجعية لتفادي انحراف VIO", snapshot.walkedOdometryM)
                         } else {
-                            String.format("Walked %.1f m — verify with reference tape/RTK to limit VIO drift", snapshot.walkedOdometryM)
+                            String.format("Walked %.1f m — verify with tape/RTK to limit VIO drift", snapshot.walkedOdometryM)
                         },
                         color = Color.White,
                         fontSize = 11.sp
                     )
                 }
-            } else if (snapshot.suggestedPlaneExtentM != null && snapshot.surfaceLocked) {
+            } else if (snapshot.suggestedPlaneExtentM != null && snapshot.surfaceLocked && snapshot.anchorCount == 0) {
                 val (exW, exL) = snapshot.suggestedPlaneExtentM!!
-                Box(
+                Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xB8090A0D))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xD80A2540))
+                        .border(1.dp, Color(0x9938BDF8), RoundedCornerShape(14.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            capturedRects = listOf(
+                                CapturedRectRecord(
+                                    id = "R-${capturedRects.size + 1}",
+                                    lengthM = maxOf(exW, exL),
+                                    widthM = minOf(exW, exL),
+                                    areaM2 = exW * exL
+                                )
+                            ) + capturedRects
+                            showToolsSheet = true
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Icon(Icons.Rounded.CropFree, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(15.dp))
                     Text(
                         text = if (isArabic) {
-                            String.format("تقدير السطح المكتشف: %.2f × %.2f م (≈ %.2f م²)", exW, exL, exW * exL)
+                            "قياس المستطيل تلقائياً: ${EngineeringCalc.formatLength(exW, displayUnit)} × ${EngineeringCalc.formatLength(exL, displayUnit)}"
                         } else {
-                            String.format("Auto Plane Extent: %.2f × %.2f m (≈ %.2f m²)", exW, exL, exW * exL)
+                            "Auto-Measure Rect: ${EngineeringCalc.formatLength(exW, displayUnit)} × ${EngineeringCalc.formatLength(exL, displayUnit)}"
                         },
-                        color = Color(0xFFD1D5DB),
-                        fontSize = 10.sp
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -438,11 +559,15 @@ fun ArCameraScreen(
                     .padding(bottom = 148.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(Color(0xEB090A0D))
-                    .border(1.5.dp, LaserRedBright.copy(alpha = 0.85f), RoundedCornerShape(24.dp))
+                    .border(
+                        width = 1.5.dp,
+                        color = if (snapshot.isOrthogonallyAligned) VerifiedEmerald else LaserRedBright.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(24.dp)
+                    )
                     .padding(horizontal = 20.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = String.format("%.2f m", displayMetric),
+                    text = EngineeringCalc.formatLength(displayMetric, displayUnit),
                     color = Color.White,
                     fontSize = 23.sp,
                     fontWeight = FontWeight.Bold
@@ -495,7 +620,7 @@ fun ArCameraScreen(
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (isArabic) String.format("حفظ %.2f م", capturedWidth) else String.format("Save %.2f m", capturedWidth),
+                            text = if (isArabic) "حفظ ${EngineeringCalc.formatLength(capturedWidth, displayUnit)}" else "Save ${EngineeringCalc.formatLength(capturedWidth, displayUnit)}",
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
                         )
@@ -503,13 +628,11 @@ fun ArCameraScreen(
                 }
             }
 
-            // Primary 5-Action Optical Shutter Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Undo
                 IconButton(
                     onClick = { controller.requestUndo() },
                     modifier = Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF1C2029))
@@ -517,9 +640,11 @@ fun ArCameraScreen(
                     Icon(Icons.Rounded.Undo, contentDescription = "Undo", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
 
-                // Persist / Pin active measurement in 3D physical space
                 IconButton(
-                    onClick = { controller.requestPersistActiveMeasurement() },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        controller.requestPersistActiveMeasurement()
+                    },
                     enabled = snapshot.anchorCount >= 2,
                     modifier = Modifier
                         .size(44.dp)
@@ -534,7 +659,6 @@ fun ArCameraScreen(
                     )
                 }
 
-                // Large Leica Laser-Red Circular '+' Capture Shutter (strictly locked when tracking lost)
                 val canCapture = snapshot.isTracking && snapshot.surfaceLocked
                 Box(
                     modifier = Modifier
@@ -544,7 +668,10 @@ fun ArCameraScreen(
                         .padding(5.dp)
                         .clip(CircleShape)
                         .background(if (canCapture) LaserRed else Color(0xFF272B36))
-                        .clickable(enabled = canCapture) { controller.requestPlacePoint() },
+                        .clickable(enabled = canCapture) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            controller.requestPlacePoint()
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -555,15 +682,13 @@ fun ArCameraScreen(
                     )
                 }
 
-                // Open Slide-Up Bottom Sheet (Persistent Anchors + BLE Laser + Drift)
                 IconButton(
                     onClick = { showToolsSheet = true },
                     modifier = Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF1C2029))
                 ) {
-                    Icon(Icons.Rounded.Tune, contentDescription = "Tools & Anchors", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Tune, contentDescription = "Measurements & Tools", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
 
-                // Clear active anchors
                 IconButton(
                     onClick = { controller.requestClear() },
                     modifier = Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF1C2029))
@@ -575,7 +700,7 @@ fun ArCameraScreen(
     }
 
     // =========================================================================
-    // ONE UI / APPLE MEASURE SLIDE-UP BOTTOM SHEET (Anchors + BLE Laser + Drift)
+    // ONE UI / APPLE MEASURE SLIDE-UP BOTTOM SHEET (History + Share + Laser)
     // =========================================================================
     if (showToolsSheet) {
         ModalBottomSheet(
@@ -590,14 +715,93 @@ fun ArCameraScreen(
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(
-                    text = if (isArabic) "أدوات القياس المكاني والليزر (Bottom Sheet)" else "Spatial Anchors & Survey Instruments",
-                    color = pal.inkPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isArabic) "سجل القياسات والأدوات" else "Session Log & Instruments",
+                        color = pal.inkPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val lines = buildString {
+                                appendLine("Sumer Measure — AR Session Report")
+                                snapshot.persistentMeasurements.forEach { pm ->
+                                    appendLine("- ${pm.label}: ${EngineeringCalc.formatLength(pm.numericMeters, displayUnit)}")
+                                }
+                                capturedRects.forEach { r ->
+                                    appendLine(
+                                        "- ${r.id}: ${EngineeringCalc.formatLength(r.lengthM, displayUnit)} × " +
+                                            "${EngineeringCalc.formatLength(r.widthM, displayUnit)} = ${EngineeringCalc.formatArea(r.areaM2, displayUnit)}"
+                                    )
+                                }
+                                if (snapshot.persistentMeasurements.isEmpty() && capturedRects.isEmpty()) {
+                                    appendLine("- Walked VIO Odometry: ${String.format("%.2f m", snapshot.walkedOdometryM)}")
+                                }
+                            }
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "Sumer Measure Report")
+                                putExtra(Intent.EXTRA_TEXT, lines)
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, if (isArabic) "مشاركة القياسات" else "Share Measurements"))
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isArabic) "مشاركة" else "Share", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
 
-                // Section 1: Persistent 3D Spatial Anchors
+                // Auto-Detected Rectangles History (Apple Measure style)
+                if (capturedRects.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (isArabic) "المستطيلات المقاسة تلقائياً (${capturedRects.size})" else "Auto-Measured Rectangles (${capturedRects.size})",
+                            color = pal.inkSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        capturedRects.forEach { r ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(pal.bgSubtle)
+                                    .border(1.dp, pal.borderMain, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "${r.id} · ${EngineeringCalc.formatLength(r.lengthM, displayUnit)} × ${EngineeringCalc.formatLength(r.widthM, displayUnit)}",
+                                        color = pal.inkPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                    Text(
+                                        text = "${if (isArabic) "المساحة التقديرية:" else "Est. Area:"} ${EngineeringCalc.formatArea(r.areaM2, displayUnit)}",
+                                        color = pal.verifiedEmerald,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                IconButton(onClick = { capturedRects = capturedRects.filterNot { it.id == r.id } }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = pal.inkMuted)
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = pal.borderMain)
+                }
+
+                // Persistent 3D Spatial Anchors
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (isArabic) "القياسات المثبتة مكانياً (${snapshot.persistentMeasurements.size})" else "Persistent 3D Anchors (${snapshot.persistentMeasurements.size})",
@@ -608,7 +812,7 @@ fun ArCameraScreen(
                     if (snapshot.persistentMeasurements.isEmpty()) {
                         Text(
                             text = if (isArabic) {
-                                "اضغط على زر التثبيت (الدبوس) بعد قياس أي خط لإبقائه ثابتاً في الفضاء الثلاثي الأبعاد."
+                                "اضغط على زر الدبوس بعد قياس أي خط لإبقائه ثابتاً في الفضاء الثلاثي الأبعاد."
                             } else {
                                 "Tap the Pin button after measuring a segment to keep it anchored in 3D space."
                             },
@@ -629,7 +833,7 @@ fun ArCameraScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = "${pm.label} · ${pm.valueText}",
+                                        text = "${pm.label} · ${EngineeringCalc.formatLength(pm.numericMeters, displayUnit)}",
                                         color = pal.inkPrimary,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp
@@ -666,7 +870,7 @@ fun ArCameraScreen(
 
                 HorizontalDivider(color = pal.borderMain)
 
-                // Section 2: Bluetooth Laser Rangefinder Horizontal Projection (Leica DISTO / Bosch GLM)
+                // Bluetooth Laser Rangefinder Horizontal Projection (Leica DISTO / Bosch GLM)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (isArabic) "إسقاط مقياس الليزر البلوتوث (Leica DISTO / Bosch GLM)" else "Bluetooth Laser Tilt-to-Horizontal Projection",
@@ -705,7 +909,7 @@ fun ArCameraScreen(
                     ) {
                         Column {
                             Text(
-                                text = String.format("H = %.3f m", horizM),
+                                text = "H = ${EngineeringCalc.formatLength(horizM, displayUnit)}",
                                 color = pal.inkPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
@@ -732,27 +936,49 @@ fun ArCameraScreen(
                     }
                 }
 
-                HorizontalDivider(color = pal.borderMain)
-
-                // Section 3: Long-Distance VIO Walking Telemetry
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isArabic) "مسافة التتبع المقطوعة (VIO Odometry)" else "Walked VIO Odometry",
-                        color = pal.inkSecondary,
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        text = String.format("%.2f m", snapshot.walkedOdometryM),
-                        color = if (snapshot.driftWarningActive) pal.warningAmber else pal.inkPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                }
+                Spacer(Modifier.height(16.dp))
             }
         }
+    }
+}
+
+/** Draws an Apple Measure-style floating rounded pill label directly on the 3D measurement line midpoint. */
+private fun DrawScope.drawInlineDimensionPill(
+    text: String,
+    cx: Float,
+    cy: Float,
+    bgArgb: Int,
+    strokeArgb: Int,
+    textArgb: Int = 0xFFFFFFFF.toInt()
+) {
+    drawIntoCanvas { canvas ->
+        val nc = canvas.nativeCanvas
+        val textPaint = Paint().apply {
+            isAntiAlias = true
+            color = textArgb
+            textSize = 30f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val textWidth = textPaint.measureText(text)
+        val padX = 22f
+        val halfW = textWidth * 0.5f + padX
+        val halfH = 22f
+        val rect = RectF(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+
+        val bgPaint = Paint().apply {
+            isAntiAlias = true
+            color = bgArgb
+            style = Paint.Style.FILL
+        }
+        val borderPaint = Paint().apply {
+            isAntiAlias = true
+            color = strokeArgb
+            style = Paint.Style.STROKE
+            strokeWidth = 2.6f
+        }
+        nc.drawRoundRect(rect, halfH, halfH, bgPaint)
+        nc.drawRoundRect(rect, halfH, halfH, borderPaint)
+        nc.drawText(text, cx, cy + 10f, textPaint)
     }
 }

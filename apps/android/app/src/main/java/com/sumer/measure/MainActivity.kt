@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.rounded.Architecture
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Straighten
@@ -63,11 +65,13 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.sumer.measure.data.LocalSurveyStore
+import com.sumer.measure.engine.DisplayUnit
 import com.sumer.measure.engine.EngineeringCalc
 import com.sumer.measure.engine.MeasurementMethod
 import com.sumer.measure.engine.SidewalkStationModel
 import com.sumer.measure.ui.screens.ArCameraScreen
 import com.sumer.measure.ui.screens.BoqAndQcScreen
+import com.sumer.measure.ui.screens.PrecisionToolsScreen
 import com.sumer.measure.ui.screens.SidewalkStationsScreen
 import com.sumer.measure.ui.screens.SmartPlanScreen
 import com.sumer.measure.ui.theme.SumerMeasureTheme
@@ -94,7 +98,6 @@ class MainActivity : ComponentActivity() {
         val store = LocalSurveyStore(this)
 
         setContent {
-            // Swiss Industrial Daylight Mode by default + 1-tap True OLED Dark toggle
             var isDarkMode by remember { mutableStateOf(false) }
 
             SumerMeasureTheme(darkTheme = isDarkMode) {
@@ -136,7 +139,9 @@ private fun SumerMeasureApp(
 ) {
     val pal = SumerTheme.palette
     var isArabic by remember { mutableStateOf(true) }
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=AR Camera, 1=Stations, 2=CAD Plan, 3=BOQ & QC
+    var displayUnit by remember { mutableStateOf(DisplayUnit.METERS) }
+    // 0=AR Measure, 1=Precision Tools (Height/Level/Ruler), 2=Stations, 3=CAD Plan, 4=BOQ & QC
+    var selectedTab by remember { mutableIntStateOf(0) }
     var stations by remember { mutableStateOf(store.getStations()) }
     var exclusions by remember { mutableStateOf(store.getExclusions()) }
 
@@ -146,10 +151,11 @@ private fun SumerMeasureApp(
 
     val tabs = remember {
         listOf(
-            NavTab("كاميرا AR", "AR Cam", Icons.Rounded.CameraAlt),
+            NavTab("كاميرا AR", "Measure", Icons.Rounded.CameraAlt),
+            NavTab("أدوات", "Tools", Icons.Rounded.Explore),
             NavTab("الذرعات", "Survey", Icons.Rounded.Straighten),
             NavTab("المخطط", "CAD 2D", Icons.Rounded.Architecture),
-            NavTab("الكميات", "BOQ & QC", Icons.Rounded.Calculate)
+            NavTab("الكميات", "BOQ", Icons.Rounded.Calculate)
         )
     }
 
@@ -168,16 +174,16 @@ private fun SumerMeasureApp(
                         title = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
                                 Image(
                                     painter = painterResource(id = R.drawable.sumer_logo),
                                     contentDescription = "Sumer Measure Logo",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .border(1.dp, pal.borderMain, RoundedCornerShape(9.dp))
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .border(1.dp, pal.borderMain, RoundedCornerShape(8.dp))
                                 )
                                 Column {
                                     Text(
@@ -187,19 +193,38 @@ private fun SumerMeasureApp(
                                         color = pal.inkPrimary
                                     )
                                     Text(
-                                        text = if (isArabic) "SES-KRD-001 · شارع 62 التجاري" else "SES-KRD-001 · Street 62",
-                                        fontSize = 11.sp,
+                                        text = if (isArabic) "SES-KRD-001 · شارع 62" else "SES-KRD-001 · St. 62",
+                                        fontSize = 10.sp,
                                         color = pal.inkSecondary
                                     )
                                 }
                             }
                         },
                         actions = {
-                            // 1-Tap Daylight / OLED Dark Mode Switch
+                            // 1-Tap Instant Unit Switcher (m / cm / mm / ft-in)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(pal.bgSubtle)
+                                    .border(1.dp, pal.borderMain, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val units = DisplayUnit.entries
+                                        displayUnit = units[(units.indexOf(displayUnit) + 1) % units.size]
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = displayUnit.shortLabel,
+                                    color = pal.accentLaser,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
                             IconButton(onClick = onToggleDarkMode) {
                                 Icon(
                                     imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                    contentDescription = if (isDarkMode) "Daylight Mode" else "OLED Dark Mode",
+                                    contentDescription = "Toggle Theme",
                                     tint = if (isDarkMode) pal.warningAmber else pal.inkPrimary
                                 )
                             }
@@ -231,7 +256,7 @@ private fun SumerMeasureApp(
                                     if (idx == 0) {
                                         Box(
                                             modifier = Modifier
-                                                .size(40.dp)
+                                                .size(38.dp)
                                                 .clip(CircleShape)
                                                 .background(if (active) pal.accentLaser else pal.bgSubtle)
                                                 .border(
@@ -245,22 +270,23 @@ private fun SumerMeasureApp(
                                                 imageVector = tab.icon,
                                                 contentDescription = null,
                                                 tint = if (active) Color.White else pal.accentLaser,
-                                                modifier = Modifier.size(20.dp)
+                                                modifier = Modifier.size(19.dp)
                                             )
                                         }
                                     } else {
                                         Icon(
                                             imageVector = tab.icon,
                                             contentDescription = null,
-                                            modifier = Modifier.size(22.dp)
+                                            modifier = Modifier.size(21.dp)
                                         )
                                     }
                                 },
                                 label = {
                                     Text(
                                         text = if (isArabic) tab.labelAr else tab.labelEn,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                        fontSize = 10.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
                                     )
                                 },
                                 colors = NavigationBarItemDefaults.colors(
@@ -280,6 +306,7 @@ private fun SumerMeasureApp(
                 when (selectedTab) {
                     0 -> ArCameraScreen(
                         isArabic = isArabic,
+                        displayUnit = displayUnit,
                         hasCameraPermission = hasCameraPermission,
                         suggestedNextStationM = (stations.maxOfOrNull { it.stationM } ?: 0.0) + 5.0,
                         onRequestCameraPermission = onRequestCamera,
@@ -293,11 +320,31 @@ private fun SumerMeasureApp(
                                 )
                             )
                             stations = store.getStations()
-                            selectedTab = 1
+                            selectedTab = 2
                         }
                     )
 
-                    1 -> SidewalkStationsScreen(
+                    1 -> PrecisionToolsScreen(
+                        isArabic = isArabic,
+                        displayUnit = displayUnit,
+                        hasCameraPermission = hasCameraPermission,
+                        onRequestCameraPermission = onRequestCamera,
+                        onSaveDistanceToSurvey = { distM ->
+                            val nextSta = (stations.maxOfOrNull { it.stationM } ?: 0.0) + 5.0
+                            store.addStation(
+                                SidewalkStationModel(
+                                    stationM = nextSta,
+                                    widthM = distM,
+                                    method = MeasurementMethod.ARCORE_VIO,
+                                    note = "Camera Sighting"
+                                )
+                            )
+                            stations = store.getStations()
+                            selectedTab = 2
+                        }
+                    )
+
+                    2 -> SidewalkStationsScreen(
                         isArabic = isArabic,
                         stations = stations,
                         exclusions = exclusions,
@@ -324,13 +371,13 @@ private fun SumerMeasureApp(
                         }
                     )
 
-                    2 -> SmartPlanScreen(
+                    3 -> SmartPlanScreen(
                         isArabic = isArabic,
                         stations = stations,
                         summary = summary
                     )
 
-                    3 -> BoqAndQcScreen(
+                    4 -> BoqAndQcScreen(
                         isArabic = isArabic,
                         summary = summary
                     )
