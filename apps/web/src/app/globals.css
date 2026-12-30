@@ -1,22 +1,110 @@
 @import "tailwindcss";
 
-:root {
-  --bg-obsidian: #080c12;
-  --bg-surface: #111722;
-  --bg-elevated: #172030;
-  --border-hairline: #222e42;
-  --ink-primary: #f8fafc;
-  --ink-secondary: #94a3b8;
+/* ============================================================================
+   Sumer Measure — Swiss Industrial / Leica & Apple Measure Design System
+   - Daylight Mode (default): Pure Snow White #FFFFFF, Cool Aluminum #F3F4F6,
+     Deep Charcoal #111318, Leica Laser Red #D92D20, razor-thin 1px borders.
+   - OLED Dark Mode: Pure AMOLED Black #000000 / #090A0D, Laser Red #EF4444.
+   ============================================================================ */
+
+:root,
+[data-theme="light"] {
+  --bg-canvas: #eef0f3;
+  --bg-shell: #f7f8fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f2f4f7;
+  --bg-header: rgba(255, 255, 255, 0.94);
+  --bg-nav: rgba(255, 255, 255, 0.97);
+  --border-main: #e2e5ea;
+  --border-soft: #eceef2;
+  --ink-primary: #111318;
+  --ink-secondary: #525866;
+  --ink-muted: #868c98;
+
+  /* Leica Laser Red Primary Accent */
+  --accent-laser: #d92d20;
+  --accent-laser-hover: #b42318;
+  --accent-laser-bg: #fef3f2;
+  --accent-laser-fg: #b42318;
+
+  /* Secondary Precision Accents */
+  --accent-ink: #111318;
+  --accent-amber: #d97706;
+  --accent-amber-bg: #fffbeb;
+  --accent-amber-fg: #b45309;
+  --accent-sky: #0369a1;
+  --accent-sky-bg: #f0f9ff;
+  --accent-emerald: #059669;
+  --accent-emerald-bg: #ecfdf5;
+  --accent-crimson: #d92d20;
+  --accent-crimson-bg: #fef3f2;
+
+  --shadow-card: 0 1px 2px rgba(17, 19, 24, 0.04), 0 2px 8px rgba(17, 19, 24, 0.025);
+  --shadow-fab: 0 6px 18px rgba(217, 45, 32, 0.34);
+
+  /* CAD 2D Drafting Tokens */
+  --cad-bg: #ffffff;
+  --cad-grid: #eff1f5;
+  --cad-grid-major: #dfe3ea;
+  --cad-base: #111318;
+  --cad-stroke: #111318;
+  --cad-dim: #d92d20;
+  --cad-area-fill: #111318;
+  --cad-text: #111318;
+  --cad-subtext: #525866;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #000000;
+  --bg-shell: #090a0d;
+  --bg-surface: #121419;
+  --bg-subtle: #1a1d24;
+  --bg-header: rgba(9, 10, 13, 0.94);
+  --bg-nav: rgba(9, 10, 13, 0.97);
+  --border-main: #262a34;
+  --border-soft: #1b1e26;
+  --ink-primary: #f9fafb;
+  --ink-secondary: #9ca3af;
+  --ink-muted: #6b7280;
+
+  /* Leica Laser Red OLED Accent */
+  --accent-laser: #ef4444;
+  --accent-laser-hover: #dc2626;
+  --accent-laser-bg: rgba(239, 68, 68, 0.14);
+  --accent-laser-fg: #f87171;
+
+  --accent-ink: #f9fafb;
   --accent-amber: #f59e0b;
+  --accent-amber-bg: rgba(245, 158, 11, 0.14);
+  --accent-amber-fg: #fbbf24;
   --accent-sky: #38bdf8;
+  --accent-sky-bg: rgba(56, 189, 248, 0.14);
   --accent-emerald: #10b981;
-  --accent-crimson: #ef4444;
+  --accent-emerald-bg: rgba(16, 185, 129, 0.14);
+  --accent-crimson: #f87171;
+  --accent-crimson-bg: rgba(239, 68, 68, 0.14);
+
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.45);
+  --shadow-fab: 0 6px 20px rgba(239, 68, 68, 0.36);
+
+  /* CAD 2D Drafting Tokens */
+  --cad-bg: #0d0f14;
+  --cad-grid: #161922;
+  --cad-grid-major: #222735;
+  --cad-base: #f3f4f6;
+  --cad-stroke: #e5e7eb;
+  --cad-dim: #ef4444;
+  --cad-area-fill: #f9fafb;
+  --cad-text: #f9fafb;
+  --cad-subtext: #9ca3af;
 }
 
 body {
-  background: var(--bg-obsidian);
+  background: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: "SamsungOneArabic", "IBM Plex Sans Arabic", "Noto Sans Arabic", "Segoe UI", system-ui, -apple-system, sans-serif;
+  transition: background-color 180ms ease, color 180ms ease;
+  -webkit-font-smoothing: antialiased;
 }
 
 .font-metric {
@@ -24,33 +112,75 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Native <dialog> scroll containment & precision dark sheet */
-dialog:modal {
+.sm-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-main);
+  box-shadow: var(--shadow-card);
+  border-radius: 1rem;
+}
+
+.sm-input {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-main);
+  color: var(--ink-primary);
+  border-radius: 0.75rem;
+  outline: none;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.sm-input:focus {
+  border-color: var(--accent-laser);
+  background: var(--bg-surface);
+}
+
+/* Native <dialog> — Centered Modal */
+dialog.sm-modal:modal {
   overscroll-behavior: contain;
   margin: auto;
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--border-main);
   border-radius: 1.25rem;
   padding: 0;
   max-inline-size: min(440px, 92vw);
   inline-size: 100%;
   background: var(--bg-surface);
   color: var(--ink-primary);
-  box-shadow: 0 28px 60px -15px rgb(0 0 0 / 0.75);
+  box-shadow: 0 28px 60px -15px rgba(17, 19, 24, 0.4);
+}
+
+/* Native <dialog> — One UI / Apple Measure Slide-Up Bottom Sheet */
+dialog.sm-sheet:modal {
+  overscroll-behavior: contain;
+  margin-block-start: auto;
+  margin-block-end: 0;
+  margin-inline: auto;
+  border: 1px solid var(--border-main);
+  border-bottom: none;
+  border-radius: 1.5rem 1.5rem 0 0;
+  padding: 0;
+  max-inline-size: min(560px, 100vw);
+  inline-size: 100%;
+  max-block-size: 86dvh;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 dialog::backdrop {
-  background: rgb(4 7 12 / 0.78);
-  backdrop-filter: blur(6px);
+  background: rgba(9, 10, 13, 0.56);
+  backdrop-filter: blur(5px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
 
-/* Clean dark precision table */
+/* Semantic responsive engineering table */
 .precision-table-wrap {
   overflow: auto;
   max-inline-size: 100%;
-  max-block-size: min(480px, 60dvh);
-  border: 1px solid var(--border-hairline);
+  max-block-size: min(480px, 58dvh);
+  border: 1px solid var(--border-main);
   border-radius: 1rem;
   background: var(--bg-surface);
 }
@@ -69,21 +199,22 @@ dialog::backdrop {
 }
 
 .precision-table thead th {
-  background: #0d131d;
-  color: #94a3b8;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  padding: 0.7rem 0.75rem;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  padding: 0.65rem 0.75rem;
   text-align: start;
   white-space: nowrap;
-  border-block-end: 1px solid var(--border-hairline);
+  border-block-end: 1px solid var(--border-main);
 }
 
 .precision-table tbody td {
-  padding: 0.65rem 0.75rem;
-  border-block-end: 1px solid #182130;
-  font-size: 0.82rem;
+  padding: 0.6rem 0.75rem;
+  border-block-end: 1px solid var(--border-soft);
+  font-size: 0.8rem;
+  color: var(--ink-primary);
   vertical-align: middle;
 }
 
@@ -91,7 +222,6 @@ dialog::backdrop {
   border-block-end: none;
 }
 
-/* Safe-area padding for Samsung Galaxy S24 Ultra gesture bar */
 .safe-bottom {
   padding-block-end: max(0.5rem, env(safe-area-inset-bottom));
 }

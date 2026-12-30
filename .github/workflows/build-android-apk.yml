@@ -16,11 +16,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install engine, API, and test dependencies
+      - name: Install engine, API, OpenCV headless, and test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e packages/calc-engine -e services/api pytest httpx
-      - name: Run 34 deterministic math, geodesic, BOQ, sync & export tests
+          pip install -e packages/calc-engine -e services/api opencv-python-headless pytest httpx
+      - name: Run 40 deterministic math, spatial, OpenCV, RTK, BOQ & export tests
         run: pytest -v packages/calc-engine/tests services/api/tests
 
   build-s24-ultra-apk:
@@ -34,25 +34,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.8"
-      - name: Run Kotlin EngineeringCalc Unit Tests & Build Galaxy S24 Ultra APK
+      - name: Run Kotlin EngineeringCalc Unit Tests & Build Galaxy S24 Ultra v2.0 APK
         working-directory: apps/android
         run: gradle testDebugUnitTest assembleDebug --no-daemon
       - name: Rename APK for clear installation on Galaxy S24 Ultra
         run: |
-          cp apps/android/app/build/outputs/apk/debug/app-debug.apk SumerMeasure-GalaxyS24Ultra-ARCore.apk
+          cp apps/android/app/build/outputs/apk/debug/app-debug.apk SumerMeasure-v2.0-GalaxyS24Ultra-ARCore.apk
       - name: Upload Galaxy S24 Ultra ARCore APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SumerMeasure-GalaxyS24Ultra-ARCore-APK
-          path: SumerMeasure-GalaxyS24Ultra-ARCore.apk
-      - name: Publish Release Asset for Direct Phone Download
+          name: SumerMeasure-v2.0-GalaxyS24Ultra-ARCore-APK
+          path: SumerMeasure-v2.0-GalaxyS24Ultra-ARCore.apk
+      - name: Publish v2.0 Release Asset for Direct Phone Download
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0-s24ultra
-          name: "Sumer Measure v1.2.0 — Samsung Galaxy S24 Ultra (ARCore)"
+          tag_name: v2.0.0-s24ultra
+          name: "Sumer Measure v2.0 — Samsung Galaxy S24 Ultra (Swiss Leica UI + Persistent ARCore)"
           body: |
-            Native Android Kotlin + Jetpack Compose + Google ARCore & Raw Depth API build tailored for Samsung Galaxy S24 Ultra.
-            Download `SumerMeasure-GalaxyS24Ultra-ARCore.apk` directly on your phone and install.
-          files: SumerMeasure-GalaxyS24Ultra-ARCore.apk
+            **Sumer Measure v2.0 for Samsung Galaxy S24 Ultra**
+            - **Swiss Industrial / Leica & Apple Measure UI**: Daylight Field Mode (Snow White + Laser Red `#D92D20`) + 1-tap True OLED Dark Mode (`#090A0D`).
+            - **Bespoke Sumer Measure App Logo**: Custom Ziggurat + Optical Crosshair launcher icon.
+            - **Upgraded Native ARCore Engine**: Automatic floor/wall/inclined plane detection, persistent 3D spatial anchors (`PushPin`), tracking-loss capture lock, walking odometry drift guard (`>15 m`), and One UI `ModalBottomSheet` for anchors & Bluetooth Laser projection.
+            - **Simplified 2-Card Hero KPIs + Architectural CAD 2D Blueprint** with drafting grid, dimension arrowheads, and `L = total length` callout bar.
+
+            Download `SumerMeasure-v2.0-GalaxyS24Ultra-ARCore.apk` directly on your Galaxy S24 Ultra and install.
+          files: SumerMeasure-v2.0-GalaxyS24Ultra-ARCore.apk
           make_latest: true

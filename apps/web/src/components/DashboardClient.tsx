@@ -3,20 +3,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
-  Calculator,
-  Camera,
   Check,
   CheckCircle2,
-  Compass,
   Download,
   FileSpreadsheet,
   FileText,
-  FolderKanban,
   Globe,
-  Layers,
   Monitor,
   Plus,
-  Ruler,
   Save,
   ShieldCheck,
   Smartphone,
@@ -33,11 +27,23 @@ import type {
 import { formatStationLabel, tText } from "@/lib/i18n";
 import { SmartBlueprintCanvas } from "@/components/SmartBlueprintCanvas";
 import { WebXrArMeasure } from "@/components/WebXrArMeasure";
+import {
+  IconArTransit,
+  IconBoqQuantities,
+  IconCadBlueprint,
+  IconDaylightSun,
+  IconNightOled,
+  IconSidewalkSurvey,
+  IconSurveyHub,
+} from "@/components/EngineeringIcons";
 
 type NavTab = "stations" | "plan" | "ar" | "boq" | "projects";
+type ThemeMode = "light" | "dark";
 
 export function DashboardClient() {
   const [lang, setLang] = useState<Lang>("ar");
+  // Swiss Industrial Daylight Mode default + 1-tap true OLED Dark toggle
+  const [theme, setTheme] = useState<ThemeMode>("light");
   const [activeTab, setActiveTab] = useState<NavTab>("ar");
   const [s24PreviewFrame, setS24PreviewFrame] = useState<boolean>(false);
   const [companies, setCompanies] = useState<HierarchyCompany[]>([]);
@@ -85,6 +91,10 @@ export function DashboardClient() {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
   }, [lang]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
 
   const loadHierarchyAndCatalog = useCallback(async () => {
     const [hRes, cRes] = await Promise.all([fetch("/api/hierarchy"), fetch("/api/boq/catalog")]);
@@ -180,13 +190,24 @@ export function DashboardClient() {
         elevation_m: draftStations[draftStations.length - 1]?.elevation_m ?? 34.0,
         cross_slope_pct: 2.0,
         curve_radius_m: null,
-        boundary_change_reason: "AR_CAMERA_CAPTURE",
+        boundary_change_reason: "SENSOR_CAPTURE",
         method,
         is_manual_override: false,
         notes: note,
       },
     ];
-    await persistStationsList(appended, `Captured AR width ${widthM.toFixed(2)}m at station ${stationM.toFixed(2)}m`);
+    await persistStationsList(appended, `Captured ${widthM.toFixed(2)}m at station ${stationM.toFixed(2)}m (${method})`);
+    setActiveTab("stations");
+  };
+
+  const handleApplyDriftCorrection = async (correctedStationsM: number[]) => {
+    if (correctedStationsM.length !== draftStations.length) return;
+    const adjusted = draftStations.map((st, idx) => ({
+      ...st,
+      station_m: correctedStationsM[idx],
+      is_manual_override: true,
+    }));
+    await persistStationsList(adjusted, "Applied linear corridor drift correction");
     setActiveTab("stations");
   };
 
@@ -411,164 +432,192 @@ export function DashboardClient() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col items-center bg-[#05080D]">
-      {/* App Shell Container — Edge-to-edge on S24 Ultra, optionally framed to S24 Ultra width on desktop */}
+    <div className="flex min-h-dvh flex-col items-center bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      {/* Swiss Industrial Precision Shell */}
       <div
-        className={`@container relative flex min-h-dvh w-full flex-col bg-[#080C12] transition-all ${
+        className={`@container relative flex min-h-dvh w-full flex-col bg-[var(--bg-shell)] transition-all ${
           s24PreviewFrame
-            ? "my-3 max-w-[430px] overflow-hidden rounded-[2.25rem] border border-[#243247] shadow-2xl"
-            : "max-w-[1100px] border-x border-[#161F2E]"
+            ? "my-3 max-w-[430px] overflow-hidden rounded-[2.25rem] border border-[var(--border-main)] shadow-2xl"
+            : "max-w-[1060px] border-x border-[var(--border-soft)]"
         }`}
       >
-        {/* TOP APP BAR (الشريط العلوي) */}
-        <header className="sticky top-0 z-30 border-b border-[#1B2536] bg-[#0B1018]/95 px-3.5 py-2.5 backdrop-blur-md">
+        {/* TOP APP BAR — Razor-Clean Leica Style */}
+        <header className="sticky top-0 z-30 border-b border-[var(--border-main)] bg-[var(--bg-header)] px-3.5 py-2.5 backdrop-blur-md">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 ring-1 ring-amber-500/35">
-                <Compass className="size-5 text-amber-400" strokeWidth={1.8} />
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="size-8 shrink-0 overflow-hidden rounded-lg border border-[var(--border-main)]">
+                <img src="/sumer-logo.jpg" alt="Sumer Measure" className="size-full object-cover" />
               </div>
               <div className="min-w-0">
-                <h1 className="truncate text-sm font-bold tracking-tight text-white">
+                <h1 className="truncate text-sm font-bold tracking-tight text-[var(--ink-primary)]">
                   {tText(lang, "سومر ميجر", "Sumer Measure")}
                 </h1>
-                <p className="truncate text-[11px] text-slate-400">
+                <p className="truncate text-[11px] text-[var(--ink-secondary)]">
                   {sess
                     ? `${sess.session_code} · ${tText(lang, sess.street_name_ar, sess.street_name_en)}`
-                    : tText(lang, "نظام الذرعة بالواقع المعزز", "AR Engineering Survey")}
+                    : tText(lang, "الذرعة الهندسية بالواقع المعزز", "AR Engineering Survey")}
                 </p>
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
               {sess && (
-                <span className="hidden items-center gap-1 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 @[560px]:inline-flex">
+                <span className="hidden items-center gap-1 whitespace-nowrap rounded-full border border-[var(--accent-emerald)]/30 bg-[var(--accent-emerald-bg)] px-2.5 py-1 text-[10px] font-bold text-[var(--accent-emerald)] @[620px]:inline-flex">
                   <ShieldCheck className="size-3.5" />
                   {accuracyLabel(sess.accuracy_class)}
                 </span>
               )}
+
+              {/* Daylight / OLED Dark Mode Switch */}
+              <button
+                type="button"
+                onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+                title={theme === "light" ? tText(lang, "الوضع الليلي OLED", "OLED Dark Mode") : tText(lang, "الوضع النهاري", "Daylight Mode")}
+                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-semibold text-[var(--ink-primary)] transition hover:border-[var(--ink-primary)]"
+              >
+                {theme === "light" ? (
+                  <>
+                    <IconNightOled className="size-3.5 text-[var(--ink-secondary)]" />
+                    <span className="hidden @[380px]:inline">{tText(lang, "ليلي", "Dark")}</span>
+                  </>
+                ) : (
+                  <>
+                    <IconDaylightSun className="size-3.5 text-[var(--accent-amber)]" />
+                    <span className="hidden @[380px]:inline">{tText(lang, "نهاري", "Day")}</span>
+                  </>
+                )}
+              </button>
+
               <button
                 type="button"
                 onClick={() => setS24PreviewFrame((v) => !v)}
                 title={tText(lang, "معاينة أبعاد Galaxy S24 Ultra", "Toggle Galaxy S24 Ultra Frame")}
-                className="hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#222E42] bg-[#111722] px-2.5 text-[11px] font-medium text-slate-300 transition hover:border-amber-500/50 hover:text-white md:inline-flex"
+                className="hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-semibold text-[var(--ink-secondary)] transition hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] md:inline-flex"
               >
-                {s24PreviewFrame ? <Monitor className="size-3.5 text-amber-400" /> : <Smartphone className="size-3.5 text-amber-400" />}
+                {s24PreviewFrame ? <Monitor className="size-3.5 text-[var(--accent-laser)]" /> : <Smartphone className="size-3.5 text-[var(--accent-laser)]" />}
                 <span>{s24PreviewFrame ? tText(lang, "مكتب", "Wide") : "S24 Ultra"}</span>
               </button>
+
               <button
                 type="button"
                 onClick={() => setLang((p) => (p === "ar" ? "en" : "ar"))}
                 aria-label="Toggle language"
-                className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-xl border border-[#222E42] bg-[#111722] px-2.5 text-[11px] font-semibold text-slate-200 transition hover:border-amber-500/50"
+                className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-semibold text-[var(--ink-primary)] transition hover:border-[var(--ink-primary)]"
               >
-                <Globe className="size-3.5 text-sky-400" />
+                <Globe className="size-3.5 text-[var(--ink-secondary)]" />
                 <span>{lang === "ar" ? "EN" : "عربي"}</span>
               </button>
             </div>
           </div>
         </header>
 
-        {/* SCROLLABLE MAIN WORKSPACE */}
-        <main className="flex-1 space-y-3.5 px-3.5 pb-28 pt-3.5">
+        {/* MAIN WORKSPACE */}
+        <main className="flex-1 space-y-3 px-3.5 pb-28 pt-3">
           {toast && (
             <div
               role="alert"
-              className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium ${
+              className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
                 toast.kind === "ok"
-                  ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
-                  : "border-red-500/40 bg-red-500/10 text-red-200"
+                  ? "border-[var(--accent-emerald)]/35 bg-[var(--accent-emerald-bg)] text-[var(--accent-emerald)]"
+                  : "border-[var(--accent-crimson)]/35 bg-[var(--accent-crimson-bg)] text-[var(--accent-crimson)]"
               }`}
             >
               <span className="flex items-center gap-2">
                 {toast.kind === "ok" ? <CheckCircle2 className="size-4 shrink-0" /> : <AlertCircle className="size-4 shrink-0" />}
                 {toast.text}
               </span>
-              <button type="button" onClick={() => setToast(null)} aria-label="Dismiss" className="p-1 text-slate-300 hover:text-white">
+              <button type="button" onClick={() => setToast(null)} aria-label="Dismiss" className="p-1 opacity-70 hover:opacity-100">
                 <X className="size-3.5" />
               </button>
             </div>
           )}
 
-          {/* Compact Precision KPI Bar — 2x2 crisp grid on Galaxy S24 Ultra, 4-across on wide desktop */}
+          {/* SIMPLIFIED 2-CARD HERO METRIC STRIP (LESS CLUTTER, HIGH LEGIBILITY) */}
           {sess && (
-            <section className="grid grid-cols-2 gap-2 @[600px]:grid-cols-4">
-              <div className="rounded-2xl border border-[#1E293B] bg-[#111722] px-3 py-2.5">
-                <div className="text-[11px] text-slate-400">{tText(lang, "الطول الكلي", "Total Length")}</div>
-                <div className="font-metric mt-0.5 whitespace-nowrap text-base font-bold text-white" dir="ltr">
-                  {Number(sess.total_length_m).toFixed(2)} <span className="text-xs font-normal text-slate-400">m</span>
+            <section className="grid grid-cols-2 gap-2.5">
+              <div className="sm-card flex flex-col justify-between px-4 py-3">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="truncate text-[11px] font-semibold text-[var(--ink-secondary)]">
+                    {tText(lang, "الطول الكلي", "Total Length")}
+                  </span>
+                  <span className="font-metric shrink-0 whitespace-nowrap rounded-md bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ink-muted)]">
+                    {draftStations.length} {tText(lang, "محطة", "STA")}
+                  </span>
+                </div>
+                <div className="font-metric mt-1 flex items-baseline gap-1 text-2xl font-bold tracking-tight text-[var(--ink-primary)]" dir="ltr">
+                  <span>{Number(sess.total_length_m).toFixed(2)}</span>
+                  <span className="text-xs font-semibold text-[var(--ink-muted)]">m</span>
                 </div>
               </div>
-              <div className="rounded-2xl border border-[#1E293B] bg-[#111722] px-3 py-2.5">
-                <div className="text-[11px] text-slate-400">{tText(lang, "المساحة الإجمالية", "Gross Area")}</div>
-                <div className="font-metric mt-0.5 whitespace-nowrap text-base font-bold text-sky-300" dir="ltr">
-                  {Number(sess.gross_area_m2).toFixed(2)} <span className="text-xs font-normal text-slate-400">m²</span>
+
+              <div className="sm-card flex flex-col justify-between px-4 py-3">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-semibold text-[var(--ink-secondary)]">
+                    {tText(lang, "المساحة الصافية", "Net Area")}
+                  </span>
+                  <span className="size-2 rounded-full bg-[var(--accent-laser)]" />
                 </div>
-              </div>
-              <div className="rounded-2xl border border-[#1E293B] bg-[#111722] px-3 py-2.5">
-                <div className="text-[11px] text-slate-400">{tText(lang, "الاستقطاعات", "Exclusions")}</div>
-                <div className="font-metric mt-0.5 whitespace-nowrap text-base font-bold text-red-400" dir="ltr">
-                  -{Number(sess.exclusion_area_m2).toFixed(2)} <span className="text-xs font-normal text-slate-400">m²</span>
+                <div className="font-metric mt-1 flex items-baseline gap-1 text-2xl font-bold tracking-tight text-[var(--ink-primary)]" dir="ltr">
+                  <span>{Number(sess.net_area_m2).toFixed(2)}</span>
+                  <span className="text-xs font-semibold text-[var(--accent-laser)]">m²</span>
                 </div>
-              </div>
-              <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5">
-                <div className="text-[11px] font-medium text-emerald-300">{tText(lang, "المساحة الصافية", "Net Area")}</div>
-                <div className="font-metric mt-0.5 whitespace-nowrap text-base font-bold text-white" dir="ltr">
-                  {Number(sess.net_area_m2).toFixed(2)} <span className="text-xs font-normal text-emerald-300">m²</span>
+                <div className="font-metric mt-0.5 truncate text-[10px] text-[var(--ink-muted)]" dir="ltr">
+                  {tText(lang, "إجمالي", "Gross")} {Number(sess.gross_area_m2).toFixed(2)} ·{" "}
+                  <span className="text-[var(--accent-crimson)]">-{Number(sess.exclusion_area_m2).toFixed(2)}</span>
                 </div>
               </div>
             </section>
           )}
 
           {loading || !sess ? (
-            <div className="rounded-2xl border border-[#1E293B] bg-[#111722] p-12 text-center text-xs text-slate-400">
+            <div className="sm-card p-12 text-center text-xs text-[var(--ink-secondary)]">
               {tText(lang, "جاري تحميل الجلسة الهندسية...", "Loading survey session...")}
             </div>
           ) : (
             <>
-              {/* VIEW 1: AR CAMERA MEASUREMENT (Apple Measure Inspired) */}
               {activeTab === "ar" && (
                 <WebXrArMeasure
                   lang={lang}
                   suggestedStationM={nextSuggestedStation}
+                  rawStationNumbers={draftStations.map((s) => Number(s.station_m))}
                   onSaveMeasuredStation={handleArStationCaptured}
+                  onApplyCorrectedStations={handleApplyDriftCorrection}
                 />
               )}
 
-              {/* VIEW 2: STATIONS & SIDEWALK SURVEY */}
               {activeTab === "stations" && (
-                <div className="space-y-4">
+                <div className="space-y-3.5">
                   {calc && calc.pending_ai_exclusion_area_m2 > 0 && (
-                    <div className="flex items-center gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-                      <AlertCircle className="size-4 shrink-0 text-amber-400" />
+                    <div className="flex items-center gap-2.5 rounded-xl border border-[var(--accent-amber)]/40 bg-[var(--accent-amber-bg)] px-3.5 py-2.5 text-xs font-semibold text-[var(--accent-amber-fg)]">
+                      <AlertCircle className="size-4 shrink-0" />
                       <span>
                         {tText(
                           lang,
-                          `توجد استقطاعات مقترحة بالذكاء الاصطناعي (${calc.pending_ai_exclusion_area_m2.toFixed(2)} م²) بانتظار موافقة المهندس ولم تُخصم تلقائياً.`,
-                          `Pending AI exclusions (${calc.pending_ai_exclusion_area_m2.toFixed(2)} m²) require engineer approval before deduction.`
+                          `استقطاع مقترح بالذكاء الاصطناعي (${calc.pending_ai_exclusion_area_m2.toFixed(2)} م²) بانتظار موافقة المهندس ولم يُخصم تلقائياً.`,
+                          `Pending AI exclusion (${calc.pending_ai_exclusion_area_m2.toFixed(2)} m²) requires engineer approval before deduction.`
                         )}
                       </span>
                     </div>
                   )}
 
-                  {/* Toolbar */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold text-white">
+                    <h2 className="text-sm font-bold text-[var(--ink-primary)]">
                       {tText(lang, "محطات الرصيف المتغيرة", "Variable Sidewalk Stations")}
                     </h2>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setActiveTab("ar")}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                        className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-[var(--accent-laser)] px-3 text-xs font-bold text-white"
                       >
-                        <Camera className="size-3.5" />
-                        {tText(lang, "قياس بالكاميرا", "Measure AR")}
+                        <IconArTransit className="size-3.5" />
+                        {tText(lang, "قياس AR", "Measure AR")}
                       </button>
                       <button
                         type="button"
                         disabled={isApprovedLocked}
                         onClick={() => handleAddStation(false)}
-                        className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#243247] bg-[#111722] px-3 text-xs font-semibold text-slate-200 hover:border-slate-500 disabled:opacity-40"
+                        className="inline-flex h-8.5 items-center gap-1 rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] disabled:opacity-40"
                       >
                         <Plus className="size-3.5" />
                         {tText(lang, "محطة", "Station")}
@@ -577,7 +626,7 @@ export function DashboardClient() {
                         type="button"
                         disabled={isApprovedLocked}
                         onClick={() => handleAddStation(true)}
-                        className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#243247] bg-[#111722] px-3 text-xs font-semibold text-sky-300 hover:border-sky-500/60 disabled:opacity-40"
+                        className="inline-flex h-8.5 items-center gap-1 rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--ink-secondary)] disabled:opacity-40"
                       >
                         <Plus className="size-3.5" />
                         {tText(lang, "ارتداد", "Setback")}
@@ -585,8 +634,8 @@ export function DashboardClient() {
                       <button
                         type="button"
                         disabled={saving || isApprovedLocked}
-                        onClick={() => persistStationsList(draftStations, "Updated stations via mobile workspace")}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+                        onClick={() => persistStationsList(draftStations, "Updated stations via workspace")}
+                        className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3 text-xs font-bold text-[var(--bg-surface)] disabled:opacity-40"
                       >
                         <Save className="size-3.5" />
                         {saving ? tText(lang, "حفظ...", "Saving...") : tText(lang, "حفظ وحساب", "Save")}
@@ -594,7 +643,6 @@ export function DashboardClient() {
                     </div>
                   </div>
 
-                  {/* Clean Semantic Stations Table */}
                   <div tabIndex={0} role="region" aria-label="Stations Schedule" className="precision-table-wrap">
                     <table className="precision-table">
                       <thead>
@@ -610,9 +658,9 @@ export function DashboardClient() {
                       </thead>
                       <tbody>
                         {draftStations.map((st, idx) => (
-                          <tr key={idx} className="hover:bg-white/[0.02]">
-                            <td className="font-metric text-xs text-slate-500">{idx + 1}</td>
-                            <td className="font-metric text-xs font-bold text-sky-300">
+                          <tr key={idx}>
+                            <td className="font-metric text-xs text-[var(--ink-muted)]">{idx + 1}</td>
+                            <td className="font-metric text-xs font-bold text-[var(--accent-laser-fg)]">
                               {formatStationLabel(Number(st.station_m) || 0)}
                             </td>
                             <td>
@@ -623,7 +671,7 @@ export function DashboardClient() {
                                 disabled={isApprovedLocked}
                                 value={st.station_m}
                                 onChange={(e) => handleStationField(idx, "station_m", parseFloat(e.target.value) || 0)}
-                                className="font-metric w-20 rounded-lg border border-[#243247] bg-[#080C12] px-2 py-1 text-xs text-white"
+                                className="sm-input font-metric w-20 px-2 py-1 text-xs"
                               />
                             </td>
                             <td>
@@ -634,7 +682,7 @@ export function DashboardClient() {
                                 disabled={isApprovedLocked}
                                 value={st.width_m}
                                 onChange={(e) => handleStationField(idx, "width_m", parseFloat(e.target.value) || 0)}
-                                className="font-metric w-20 rounded-lg border border-[#243247] bg-[#080C12] px-2 py-1 text-xs font-bold text-amber-300"
+                                className="sm-input font-metric w-20 px-2 py-1 text-xs font-bold"
                               />
                             </td>
                             <td>
@@ -647,7 +695,7 @@ export function DashboardClient() {
                                 onChange={(e) =>
                                   handleStationField(idx, "curve_radius_m", e.target.value === "" ? null : parseFloat(e.target.value))
                                 }
-                                className="font-metric w-16 rounded-lg border border-[#243247] bg-[#080C12] px-2 py-1 text-xs text-slate-200"
+                                className="sm-input font-metric w-16 px-2 py-1 text-xs"
                               />
                             </td>
                             <td>
@@ -656,7 +704,7 @@ export function DashboardClient() {
                                 disabled={isApprovedLocked}
                                 value={st.notes ?? ""}
                                 onChange={(e) => handleStationField(idx, "notes", e.target.value)}
-                                className="w-36 rounded-lg border border-[#243247] bg-[#080C12] px-2 py-1 text-xs text-slate-200"
+                                className="sm-input w-36 px-2 py-1 text-xs"
                               />
                             </td>
                             <td>
@@ -665,7 +713,7 @@ export function DashboardClient() {
                                 disabled={isApprovedLocked || draftStations.length <= 2}
                                 onClick={() => setDraftStations((p) => p.filter((_, i) => i !== idx))}
                                 aria-label="Delete station"
-                                className="rounded-lg p-1.5 text-slate-500 hover:bg-red-500/15 hover:text-red-400 disabled:opacity-30"
+                                className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:text-[var(--accent-crimson)] disabled:opacity-30"
                               >
                                 <Trash2 className="size-3.5" />
                               </button>
@@ -676,11 +724,10 @@ export function DashboardClient() {
                     </table>
                   </div>
 
-                  {/* Trapezoidal Breakdown */}
                   {calc && (
                     <div className="space-y-2">
-                      <h3 className="text-xs font-semibold text-slate-400">
-                        {tText(lang, "تفاصيل المساحة الجزئية والتراكمية — معادلة شبه المنحرف", "Trapezoidal Partial & Cumulative Breakdown")}
+                      <h3 className="text-xs font-bold text-[var(--ink-secondary)]">
+                        {tText(lang, "تفاصيل المساحة الجزئية والتراكمية — شبه المنحرف", "Trapezoidal Partial & Cumulative Breakdown")}
                       </h3>
                       <div tabIndex={0} role="region" aria-label="Trapezoidal Calculation" className="precision-table-wrap">
                         <table className="precision-table">
@@ -696,13 +743,13 @@ export function DashboardClient() {
                           <tbody>
                             {calc.intervals.map((iv, i) => (
                               <tr key={i}>
-                                <td className="font-metric text-xs text-white">
+                                <td className="font-metric text-xs font-semibold">
                                   {iv.start_station_label} - {iv.end_station_label}
                                 </td>
-                                <td className="font-metric text-xs text-slate-300">{iv.length_m.toFixed(2)}</td>
-                                <td className="font-metric text-[11px] text-slate-400">{iv.formula_used}</td>
-                                <td className="font-metric text-xs font-bold text-sky-300">{iv.horizontal_area_m2.toFixed(2)} m²</td>
-                                <td className="font-metric text-xs font-bold text-emerald-400">{iv.cumulative_horizontal_area_m2.toFixed(2)} m²</td>
+                                <td className="font-metric text-xs text-[var(--ink-secondary)]">{iv.length_m.toFixed(2)}</td>
+                                <td className="font-metric text-[11px] text-[var(--ink-secondary)]">{iv.formula_used}</td>
+                                <td className="font-metric text-xs font-bold text-[var(--ink-primary)]">{iv.horizontal_area_m2.toFixed(2)} m²</td>
+                                <td className="font-metric text-xs font-bold text-[var(--accent-emerald)]">{iv.cumulative_horizontal_area_m2.toFixed(2)} m²</td>
                               </tr>
                             ))}
                           </tbody>
@@ -712,32 +759,32 @@ export function DashboardClient() {
                   )}
 
                   {/* Exclusions Manager */}
-                  <div className="space-y-3 rounded-2xl border border-[#1E293B] bg-[#111722] p-4">
-                    <h3 className="text-xs font-bold text-white">
+                  <div className="sm-card space-y-3 p-4">
+                    <h3 className="text-xs font-bold text-[var(--ink-primary)]">
                       {tText(lang, "الاستقطاعات والفتحات (منهولات، أحواض أشجار، مداخل)", "Exclusions & Deductions")}
                     </h3>
                     <div className="space-y-2">
                       {bundle.exclusions.map((ex) => (
                         <div
                           key={ex.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-[#222E42] bg-[#0B1018] px-3 py-2.5"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 py-2.5"
                         >
                           <div className="min-w-0">
-                            <div className="truncate text-xs font-semibold text-white">
+                            <div className="truncate text-xs font-bold text-[var(--ink-primary)]">
                               {tText(lang, ex.label_ar, ex.label_en)}
                             </div>
-                            <div className="font-metric text-[11px] text-slate-400">
-                              {ex.shape_type} · <span className="text-red-400">-{Number(ex.computed_area_m2).toFixed(3)} m²</span>
+                            <div className="font-metric text-[11px] text-[var(--ink-secondary)]">
+                              {ex.shape_type} · <span className="text-[var(--accent-crimson)]">-{Number(ex.computed_area_m2).toFixed(3)} m²</span>
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => handleToggleExclusion(ex.id, !ex.engineer_approved)}
-                              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
                                 ex.engineer_approved
-                                  ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35"
-                                  : "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
+                                  ? "bg-[var(--accent-emerald-bg)] text-[var(--accent-emerald)] ring-1 ring-[var(--accent-emerald)]/30"
+                                  : "bg-[var(--accent-amber-bg)] text-[var(--accent-amber-fg)] ring-1 ring-[var(--accent-amber)]/35"
                               }`}
                             >
                               {ex.engineer_approved ? tText(lang, "معتمد", "Approved") : tText(lang, "اعتماد الخصم", "Approve")}
@@ -746,7 +793,7 @@ export function DashboardClient() {
                               type="button"
                               onClick={() => handleDeleteExclusion(ex.id)}
                               aria-label="Remove exclusion"
-                              className="rounded-lg p-1.5 text-slate-500 hover:text-red-400"
+                              className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:text-[var(--accent-crimson)]"
                             >
                               <Trash2 className="size-3.5" />
                             </button>
@@ -756,71 +803,24 @@ export function DashboardClient() {
                     </div>
 
                     <form onSubmit={handleAddExclusion} className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-6">
-                      <input
-                        required
-                        placeholder={tText(lang, "الاسم عربي", "Arabic label")}
-                        value={exLabelAr}
-                        onChange={(e) => setExLabelAr(e.target.value)}
-                        className="rounded-xl border border-[#243247] bg-[#080C12] px-2.5 py-2 text-xs text-white"
-                      />
-                      <input
-                        required
-                        placeholder={tText(lang, "الاسم إنجليزي", "English label")}
-                        value={exLabelEn}
-                        onChange={(e) => setExLabelEn(e.target.value)}
-                        className="rounded-xl border border-[#243247] bg-[#080C12] px-2.5 py-2 text-xs text-white"
-                      />
-                      <select
-                        value={exShape}
-                        onChange={(e) => setExShape(e.target.value as any)}
-                        className="rounded-xl border border-[#243247] bg-[#080C12] px-2 py-2 text-xs text-white"
-                      >
+                      <input required placeholder={tText(lang, "الاسم عربي", "Arabic label")} value={exLabelAr} onChange={(e) => setExLabelAr(e.target.value)} className="sm-input px-2.5 py-2 text-xs" />
+                      <input required placeholder={tText(lang, "الاسم إنجليزي", "English label")} value={exLabelEn} onChange={(e) => setExLabelEn(e.target.value)} className="sm-input px-2.5 py-2 text-xs" />
+                      <select value={exShape} onChange={(e) => setExShape(e.target.value as any)} className="sm-input px-2 py-2 text-xs">
                         <option value="RECTANGLE">Rectangle</option>
                         <option value="CIRCLE">Circle</option>
                         <option value="DIRECT_AREA">Area m²</option>
                       </select>
                       {exShape === "RECTANGLE" ? (
                         <>
-                          <input
-                            type="number"
-                            step="0.05"
-                            value={exLen}
-                            onChange={(e) => setExLen(e.target.value)}
-                            placeholder="L (m)"
-                            className="font-metric rounded-xl border border-[#243247] bg-[#080C12] px-2.5 py-2 text-xs text-white"
-                          />
-                          <input
-                            type="number"
-                            step="0.05"
-                            value={exWid}
-                            onChange={(e) => setExWid(e.target.value)}
-                            placeholder="W (m)"
-                            className="font-metric rounded-xl border border-[#243247] bg-[#080C12] px-2.5 py-2 text-xs text-white"
-                          />
+                          <input type="number" step="0.05" value={exLen} onChange={(e) => setExLen(e.target.value)} placeholder="L (m)" className="sm-input font-metric px-2.5 py-2 text-xs" />
+                          <input type="number" step="0.05" value={exWid} onChange={(e) => setExWid(e.target.value)} placeholder="W (m)" className="sm-input font-metric px-2.5 py-2 text-xs" />
                         </>
                       ) : exShape === "CIRCLE" ? (
-                        <input
-                          type="number"
-                          step="0.05"
-                          value={exRad}
-                          onChange={(e) => setExRad(e.target.value)}
-                          placeholder="Radius (m)"
-                          className="font-metric col-span-2 rounded-xl border border-[#243247] bg-[#080C12] px-2.5 py-2 text-xs text-white"
-                        />
+                        <input type="number" step="0.05" value={exRad} onChange={(e) => setExRad(e.target.value)} placeholder="Radius (m)" className="sm-input font-metric col-span-2 px-2.5 py-2 text-xs" />
                       ) : (
-                        <input
-                          type="number"
-                          step="0.05"
-                          value={exDirect}
-                          onChange={(e) => setExDirect(e.target.value)}
-                          placeholder="Area m²"
-                          className="font-metric col-span-2 rounded-xl border border-[#243247] bg-[#080C12] px-2.5 py-2 text-xs text-white"
-                        />
+                        <input type="number" step="0.05" value={exDirect} onChange={(e) => setExDirect(e.target.value)} placeholder="Area m²" className="sm-input font-metric col-span-2 px-2.5 py-2 text-xs" />
                       )}
-                      <button
-                        type="submit"
-                        className="rounded-xl bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400"
-                      >
+                      <button type="submit" className="rounded-lg bg-[var(--ink-primary)] px-3 py-2 text-xs font-bold text-[var(--bg-surface)]">
                         {tText(lang, "إضافة", "Add")}
                       </button>
                     </form>
@@ -828,35 +828,34 @@ export function DashboardClient() {
                 </div>
               )}
 
-              {/* VIEW 3: SMART 2D ENGINEERING BLUEPRINT */}
               {activeTab === "plan" && (
-                <div className="space-y-4">
+                <div className="space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold text-white">
-                      {tText(lang, "المخطط الهندسي الذكي (2D CAD)", "Smart 2D Engineering Plan")}
+                    <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+                      {tText(lang, "المخطط الهندسي الذكي (2D CAD)", "Architectural 2D CAD Plan")}
                     </h2>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         disabled={saving || isApprovedLocked}
                         onClick={() => persistStationsList(draftStations, "Refined 2D blueprint handles")}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+                        className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-[var(--accent-laser)] px-3.5 text-xs font-bold text-white disabled:opacity-40"
                       >
                         <Save className="size-3.5" />
                         {tText(lang, "حفظ التعديل", "Save Edits")}
                       </button>
                       <a
                         href={`/api/sessions/${sess.id}/export/dxf`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#243247] bg-[#111722] px-3 text-xs font-semibold text-slate-200 hover:border-amber-500/60"
+                        className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--ink-primary)]"
                       >
-                        <Download className="size-3.5 text-amber-400" />
+                        <Download className="size-3.5 text-[var(--accent-laser)]" />
                         DXF
                       </a>
                       <a
                         href={`/api/sessions/${sess.id}/export/svg?lang=${lang}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#243247] bg-[#111722] px-3 text-xs font-semibold text-slate-200 hover:border-sky-500/60"
+                        className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--ink-primary)]"
                       >
                         SVG
                       </a>
@@ -874,14 +873,10 @@ export function DashboardClient() {
                 </div>
               )}
 
-              {/* VIEW 4: CONSTRUCTION BOQ (ALL 20 MODULES) */}
               {activeTab === "boq" && (
-                <div className="space-y-4">
-                  <form
-                    onSubmit={handleAddBoqItem}
-                    className="space-y-3 rounded-2xl border border-[#1E293B] bg-[#111722] p-4"
-                  >
-                    <h2 className="text-sm font-bold text-white">
+                <div className="space-y-3.5">
+                  <form onSubmit={handleAddBoqItem} className="sm-card space-y-3 p-4">
+                    <h2 className="text-sm font-bold text-[var(--ink-primary)]">
                       {tText(lang, "حساب الكميات الهندسية (20 بنداً إنشائياً)", "Construction BOQ Calculator (20 Modules)")}
                     </h2>
                     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
@@ -895,7 +890,7 @@ export function DashboardClient() {
                             setBoqWaste(String(item.default_waste_pct));
                           }
                         }}
-                        className="col-span-2 rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-xs text-white"
+                        className="sm-input col-span-2 px-3 py-2 text-xs"
                       >
                         {catalog.map((c) => (
                           <option key={c.code} value={c.code}>
@@ -903,50 +898,20 @@ export function DashboardClient() {
                           </option>
                         ))}
                       </select>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={boqThickness}
-                        onChange={(e) => setBoqThickness(e.target.value)}
-                        placeholder={tText(lang, "السمك (م)", "Thick (m)")}
-                        className="font-metric rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-xs text-white"
-                      />
-                      <input
-                        type="number"
-                        step="0.5"
-                        value={boqWaste}
-                        onChange={(e) => setBoqWaste(e.target.value)}
-                        placeholder={tText(lang, "الهدر %", "Waste %")}
-                        className="font-metric rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-xs text-white"
-                      />
-                      <input
-                        type="number"
-                        step="0.5"
-                        value={boqRate}
-                        onChange={(e) => setBoqRate(e.target.value)}
-                        placeholder={tText(lang, "السعر", "Rate")}
-                        className="font-metric rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-xs text-white"
-                      />
+                      <input type="number" step="0.01" value={boqThickness} onChange={(e) => setBoqThickness(e.target.value)} placeholder={tText(lang, "السمك (م)", "Thick (m)")} className="sm-input font-metric px-3 py-2 text-xs" />
+                      <input type="number" step="0.5" value={boqWaste} onChange={(e) => setBoqWaste(e.target.value)} placeholder={tText(lang, "الهدر %", "Waste %")} className="sm-input font-metric px-3 py-2 text-xs" />
+                      <input type="number" step="0.5" value={boqRate} onChange={(e) => setBoqRate(e.target.value)} placeholder={tText(lang, "السعر", "Rate")} className="sm-input font-metric px-3 py-2 text-xs" />
                     </div>
                     {selectedCatalogItem && (
-                      <p className="text-[11px] leading-relaxed text-slate-400">
+                      <p className="text-[11px] leading-relaxed text-[var(--ink-secondary)]">
                         {tText(lang, selectedCatalogItem.specification_ar, selectedCatalogItem.specification_en)}
                       </p>
                     )}
                     <div className="flex justify-end gap-2">
                       {boqCode === "MANHOLES" && (
-                        <input
-                          type="number"
-                          min="1"
-                          value={boqCount}
-                          onChange={(e) => setBoqCount(e.target.value)}
-                          className="font-metric w-20 rounded-xl border border-[#243247] bg-[#080C12] px-2.5 py-2 text-xs text-white"
-                        />
+                        <input type="number" min="1" value={boqCount} onChange={(e) => setBoqCount(e.target.value)} className="sm-input font-metric w-20 px-2.5 py-2 text-xs" />
                       )}
-                      <button
-                        type="submit"
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
-                      >
+                      <button type="submit" className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-laser)] px-4 py-2 text-xs font-bold text-white">
                         <Plus className="size-3.5" />
                         {tText(lang, "حساب وإضافة للذرعة", "Calculate & Add")}
                       </button>
@@ -968,25 +933,18 @@ export function DashboardClient() {
                         {bundle.quantity_items.map((item) => (
                           <tr key={item.id}>
                             <td>
-                              <div className="text-xs font-semibold text-white">
+                              <div className="text-xs font-bold text-[var(--ink-primary)]">
                                 {tText(lang, item.description_ar, item.description_en)}
                               </div>
-                              <div className="font-metric text-[10px] text-slate-400">{item.formula_expression}</div>
+                              <div className="font-metric text-[10px] text-[var(--ink-secondary)]">{item.formula_expression}</div>
                             </td>
-                            <td className="font-metric text-xs text-slate-300">{item.unit}</td>
-                            <td className="font-metric text-xs font-bold text-emerald-400">
-                              {Number(item.net_quantity).toFixed(2)}
-                            </td>
-                            <td className="font-metric text-xs text-amber-300">
+                            <td className="font-metric text-xs text-[var(--ink-secondary)]">{item.unit}</td>
+                            <td className="font-metric text-xs font-bold text-[var(--accent-emerald)]">{Number(item.net_quantity).toFixed(2)}</td>
+                            <td className="font-metric text-xs font-semibold text-[var(--ink-primary)]">
                               {item.total_cost != null ? Number(item.total_cost).toLocaleString(undefined, { minimumFractionDigits: 2 }) : "—"}
                             </td>
                             <td>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteBoqItem(item.id)}
-                                aria-label="Delete item"
-                                className="rounded-lg p-1.5 text-slate-500 hover:text-red-400"
-                              >
+                              <button type="button" onClick={() => handleDeleteBoqItem(item.id)} aria-label="Delete item" className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:text-[var(--accent-crimson)]">
                                 <Trash2 className="size-3.5" />
                               </button>
                             </td>
@@ -998,19 +956,17 @@ export function DashboardClient() {
                 </div>
               )}
 
-              {/* VIEW 5: PROJECTS, QC CALIBRATION, APPROVALS & EXPORTS */}
               {activeTab === "projects" && (
-                <div className="space-y-4">
-                  {/* Project & Sessions Selector */}
-                  <div className="rounded-2xl border border-[#1E293B] bg-[#111722] p-4 space-y-3">
+                <div className="space-y-3.5">
+                  <div className="sm-card space-y-3 p-4">
                     <div className="flex items-center justify-between">
-                      <h2 className="text-sm font-bold text-white">
+                      <h2 className="text-sm font-bold text-[var(--ink-primary)]">
                         {tText(lang, "المشاريع وجلسات الذرعة", "Projects & Survey Sessions")}
                       </h2>
                       <button
                         type="button"
                         onClick={() => newSessionDialogRef.current?.showModal()}
-                        className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-laser)] px-3 py-1.5 text-xs font-bold text-white"
                       >
                         <Plus className="size-3.5" />
                         {tText(lang, "جلسة جديدة", "New Session")}
@@ -1034,19 +990,19 @@ export function DashboardClient() {
                                       }}
                                       className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-3 text-start transition ${
                                         active
-                                          ? "border-amber-500/60 bg-amber-500/10"
-                                          : "border-[#222E42] bg-[#0B1018] hover:border-slate-600"
+                                          ? "border-[var(--accent-laser)] bg-[var(--accent-laser-bg)]"
+                                          : "border-[var(--border-main)] bg-[var(--bg-subtle)] hover:border-[var(--ink-primary)]"
                                       }`}
                                     >
                                       <div className="min-w-0">
-                                        <div className="text-xs font-bold text-white">
+                                        <div className="text-xs font-bold text-[var(--ink-primary)]">
                                           {s.session_code} · {tText(lang, s.title_ar, s.title_en)}
                                         </div>
-                                        <div className="text-[11px] text-slate-400">
+                                        <div className="text-[11px] text-[var(--ink-secondary)]">
                                           {tText(lang, p.name_ar, p.name_en)} · {tText(lang, sd.label_ar, sd.label_en)}
                                         </div>
                                       </div>
-                                      <span className="font-metric shrink-0 text-xs font-bold text-emerald-400">
+                                      <span className="font-metric shrink-0 text-xs font-bold text-[var(--accent-emerald)]" dir="ltr">
                                         {Number(s.net_area_m2).toFixed(2)} m²
                                       </span>
                                     </button>
@@ -1060,89 +1016,54 @@ export function DashboardClient() {
                     </div>
                   </div>
 
-                  {/* Calibration & 4-Tier Approval */}
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <form
-                      onSubmit={handleCalibration}
-                      className="space-y-3 rounded-2xl border border-[#1E293B] bg-[#111722] p-4"
-                    >
-                      <h3 className="text-xs font-bold text-white">
+                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                    <form onSubmit={handleCalibration} className="sm-card space-y-3 p-4">
+                      <h3 className="text-xs font-bold text-[var(--ink-primary)]">
                         {tText(lang, "فحص معايرة المسافة المرجعية", "Reference Distance Calibration")}
                       </h3>
                       <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="number"
-                          step="0.001"
-                          value={calExpected}
-                          onChange={(e) => setCalExpected(e.target.value)}
-                          placeholder="Expected (m)"
-                          className="font-metric rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-xs text-white"
-                        />
-                        <input
-                          type="number"
-                          step="0.001"
-                          value={calMeasured}
-                          onChange={(e) => setCalMeasured(e.target.value)}
-                          placeholder="Measured (m)"
-                          className="font-metric rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-xs text-white"
-                        />
+                        <input type="number" step="0.001" value={calExpected} onChange={(e) => setCalExpected(e.target.value)} className="sm-input font-metric px-3 py-2 text-xs" />
+                        <input type="number" step="0.001" value={calMeasured} onChange={(e) => setCalMeasured(e.target.value)} className="sm-input font-metric px-3 py-2 text-xs" />
                       </div>
-                      <button
-                        type="submit"
-                        className="w-full rounded-xl bg-sky-500 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400"
-                      >
+                      <button type="submit" className="w-full rounded-lg bg-[var(--ink-primary)] py-2 text-xs font-bold text-[var(--bg-surface)]">
                         {tText(lang, "تحقق وسجّل المعايرة", "Verify & Log Calibration")}
                       </button>
                     </form>
 
-                    <div className="space-y-3 rounded-2xl border border-[#1E293B] bg-[#111722] p-4">
-                      <h3 className="text-xs font-bold text-white">
+                    <div className="sm-card space-y-3 p-4">
+                      <h3 className="text-xs font-bold text-[var(--ink-primary)]">
                         {tText(lang, "الاعتماد الهندسي (4 مستويات)", "4-Tier Engineering Approval")}
                       </h3>
-                      <input
-                        value={approverName}
-                        onChange={(e) => setApproverName(e.target.value)}
-                        className="w-full rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-xs text-white"
-                      />
-                      <input
-                        value={approvalNote}
-                        onChange={(e) => setApprovalNote(e.target.value)}
-                        placeholder={tText(lang, "ملاحظة المصادقة", "Approval remarks")}
-                        className="w-full rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-xs text-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleApproval("APPROVED")}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
-                      >
+                      <input value={approverName} onChange={(e) => setApproverName(e.target.value)} className="sm-input w-full px-3 py-2 text-xs" />
+                      <input value={approvalNote} onChange={(e) => setApprovalNote(e.target.value)} placeholder={tText(lang, "ملاحظة المصادقة", "Approval remarks")} className="sm-input w-full px-3 py-2 text-xs" />
+                      <button type="button" onClick={() => handleApproval("APPROVED")} className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent-emerald)] py-2 text-xs font-bold text-white">
                         <Check className="size-4" />
                         {tText(lang, "اعتماد هندسي نهائي", "Finalize Engineer Approval")}
                       </button>
                     </div>
                   </div>
 
-                  {/* Reports & Exports + Native S24 Ultra APK */}
-                  <div className="space-y-3 rounded-2xl border border-[#1E293B] bg-[#111722] p-4">
-                    <h3 className="text-xs font-bold text-white">
-                      {tText(lang, "التقارير والرسومات وتطبيق الهاتف", "Reports, CAD Exports & Mobile App")}
+                  <div className="sm-card space-y-3 p-4">
+                    <h3 className="text-xs font-bold text-[var(--ink-primary)]">
+                      {tText(lang, "التقارير والرسومات الهندسية", "Engineering Reports & CAD Exports")}
                     </h3>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                       {[
                         { href: `/api/sessions/${sess.id}/export/xlsx?lang=${lang}`, label: "Excel BOQ (.xlsx)", icon: FileSpreadsheet },
                         { href: `/api/sessions/${sess.id}/export/pdf?lang=${lang}`, label: "PDF Report (.pdf)", icon: FileText },
-                        { href: `/api/sessions/${sess.id}/export/dxf`, label: "AutoCAD (.dxf)", icon: Layers },
-                        { href: `/api/sessions/${sess.id}/export/geojson`, label: "GeoJSON", icon: Compass },
+                        { href: `/api/sessions/${sess.id}/export/dxf`, label: "AutoCAD (.dxf)", icon: IconCadBlueprint },
+                        { href: `/api/sessions/${sess.id}/export/geojson`, label: "GeoJSON", icon: IconSurveyHub },
                         { href: `/api/sessions/${sess.id}/export/csv`, label: "CSV (UTF-8)", icon: Download },
-                        { href: `/api/downloads/android-apk`, label: "S24 Ultra APK", icon: Smartphone },
+                        { href: `/api/sessions/${sess.id}/export/svg?lang=${lang}`, label: "2D Plan (.svg)", icon: IconSidewalkSurvey },
                       ].map(({ href, label, icon: Icon }) => (
                         <a
                           key={label}
                           href={href}
                           target="_blank"
                           rel="noreferrer"
-                          className="flex items-center gap-2 rounded-xl border border-[#243247] bg-[#0B1018] px-3 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-amber-500/60 hover:text-white"
+                          className="flex items-center gap-2 rounded-xl border border-[var(--border-main)] bg-[var(--bg-subtle)] px-3 py-2.5 text-xs font-bold text-[var(--ink-primary)] transition hover:border-[var(--accent-laser)]"
                         >
-                          <Icon className="size-4 shrink-0 text-amber-400" strokeWidth={1.75} />
+                          <Icon className="size-4 shrink-0 text-[var(--accent-laser)]" />
                           <span className="truncate">{label}</span>
                         </a>
                       ))}
@@ -1154,22 +1075,22 @@ export function DashboardClient() {
           )}
         </main>
 
-        {/* BOTTOM NAVIGATION BAR (شريط القوائم السفلي — مصمم لإبهام Galaxy S24 Ultra) */}
+        {/* SWISS INDUSTRIAL BOTTOM NAVIGATION BAR WITH ELEVATED LEICA LASER-RED AR BUTTON */}
         <nav
           aria-label={tText(lang, "شريط التنقل الرئيسي", "Primary Navigation")}
-          className="safe-bottom fixed bottom-0 z-30 w-full max-w-[inherit] border-t border-[#1B2536] bg-[#0B1018]/95 px-2 pt-1.5 backdrop-blur-lg"
+          className="safe-bottom fixed bottom-0 z-30 w-full max-w-[inherit] border-t border-[var(--border-main)] bg-[var(--bg-nav)] px-2 pt-1.5 backdrop-blur-lg"
         >
           <div className="grid grid-cols-5 items-end">
             {(
               [
-                { id: "stations", ar: "الذرعات", en: "Survey", icon: Ruler },
-                { id: "plan", ar: "المخطط", en: "Plan", icon: Layers },
-                { id: "ar", ar: "كاميرا AR", en: "AR Cam", icon: Camera, center: true },
-                { id: "boq", ar: "الكميات", en: "BOQ", icon: Calculator },
-                { id: "projects", ar: "المشاريع", en: "Projects", icon: FolderKanban },
+                { id: "stations", ar: "الذرعات", en: "Survey", Icon: IconSidewalkSurvey },
+                { id: "plan", ar: "المخطط", en: "Plan", Icon: IconCadBlueprint },
+                { id: "ar", ar: "القياس AR", en: "AR Cam", Icon: IconArTransit, center: true },
+                { id: "boq", ar: "الكميات", en: "BOQ", Icon: IconBoqQuantities },
+                { id: "projects", ar: "المشاريع", en: "Projects", Icon: IconSurveyHub },
               ] as const
             ).map((item) => {
-              const Icon = item.icon;
+              const Icon = item.Icon;
               const active = activeTab === item.id;
               if ("center" in item && item.center) {
                 return (
@@ -1181,15 +1102,16 @@ export function DashboardClient() {
                     className="flex flex-col items-center gap-1 pb-1"
                   >
                     <span
-                      className={`-mt-5 flex size-13 items-center justify-center rounded-full border-[3px] border-[#080C12] shadow-lg transition ${
+                      style={active ? { boxShadow: "var(--shadow-fab)" } : undefined}
+                      className={`-mt-5 flex size-13 items-center justify-center rounded-full border-[3px] border-[var(--bg-shell)] transition ${
                         active
-                          ? "bg-amber-500 text-slate-950"
-                          : "bg-[#1B2638] text-amber-400 hover:bg-[#233148]"
+                          ? "bg-[var(--accent-laser)] text-white"
+                          : "bg-[var(--bg-surface)] text-[var(--accent-laser)] ring-1 ring-[var(--border-main)]"
                       }`}
                     >
-                      <Icon className="size-6" strokeWidth={2} />
+                      <Icon className="size-6" />
                     </span>
-                    <span className={`text-[10px] font-semibold ${active ? "text-amber-400" : "text-slate-400"}`}>
+                    <span className={`text-[10px] font-bold ${active ? "text-[var(--accent-laser-fg)]" : "text-[var(--ink-secondary)]"}`}>
                       {tText(lang, item.ar, item.en)}
                     </span>
                   </button>
@@ -1202,11 +1124,15 @@ export function DashboardClient() {
                   onClick={() => setActiveTab(item.id)}
                   aria-current={active ? "page" : undefined}
                   className={`flex flex-col items-center gap-1 py-1.5 transition ${
-                    active ? "text-amber-400" : "text-slate-400 hover:text-slate-200"
+                    active ? "text-[var(--ink-primary)]" : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                   }`}
                 >
-                  <Icon className="size-5" strokeWidth={active ? 2.1 : 1.75} />
-                  <span className="text-[10px] font-semibold">{tText(lang, item.ar, item.en)}</span>
+                  <span className={`relative flex items-center justify-center ${active ? "text-[var(--accent-laser)]" : ""}`}>
+                    <Icon className="size-5" />
+                  </span>
+                  <span className={`text-[10px] ${active ? "font-bold text-[var(--ink-primary)]" : "font-medium"}`}>
+                    {tText(lang, item.ar, item.en)}
+                  </span>
                 </button>
               );
             })}
@@ -1214,32 +1140,29 @@ export function DashboardClient() {
         </nav>
       </div>
 
-      {/* Native <dialog> Modal for New Session */}
+      {/* Native <dialog> Modal for New Survey Session */}
       <dialog
         ref={newSessionDialogRef}
+        className="sm-modal"
         aria-labelledby="new-sess-heading"
         {...({ closedby: "closerequest" } as Record<string, string>)}
       >
         <div className="p-5">
-          <div className="mb-4 flex items-center justify-between border-b border-[#222E42] pb-3">
-            <h2 id="new-sess-heading" className="text-sm font-bold text-white">
+          <div className="mb-4 flex items-center justify-between border-b border-[var(--border-main)] pb-3">
+            <h2 id="new-sess-heading" className="text-sm font-bold text-[var(--ink-primary)]">
               {tText(lang, "إنشاء جلسة ذرعة جديدة", "Create New Survey Session")}
             </h2>
             <button
               type="button"
               onClick={() => newSessionDialogRef.current?.close()}
               aria-label="Close"
-              className="rounded-lg p-1 text-slate-400 hover:bg-white/5 hover:text-white"
+              className="rounded-lg p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
             >
               <X className="size-4" />
             </button>
           </div>
           <form onSubmit={handleCreateSession} className="space-y-3 text-xs">
-            <select
-              value={newSideId}
-              onChange={(e) => setNewSideId(e.target.value)}
-              className="w-full rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2.5 text-white"
-            >
+            <select value={newSideId} onChange={(e) => setNewSideId(e.target.value)} className="sm-input w-full px-3 py-2.5">
               {allSides.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}
@@ -1247,53 +1170,22 @@ export function DashboardClient() {
               ))}
             </select>
             <div className="grid grid-cols-2 gap-2">
-              <input
-                required
-                value={newSessCode}
-                onChange={(e) => setNewSessCode(e.target.value)}
-                className="font-metric rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-white"
-              />
-              <select
-                value={newMethod}
-                onChange={(e) => setNewMethod(e.target.value)}
-                className="rounded-xl border border-[#243247] bg-[#080C12] px-2.5 py-2 text-white"
-              >
+              <input required value={newSessCode} onChange={(e) => setNewSessCode(e.target.value)} className="sm-input font-metric px-3 py-2" />
+              <select value={newMethod} onChange={(e) => setNewMethod(e.target.value)} className="sm-input px-2.5 py-2">
                 <option value="ARCORE_RAW_DEPTH">ARCore + Raw Depth</option>
                 <option value="BLUETOOTH_LASER">Bluetooth Laser</option>
                 <option value="GNSS_RTK_FIX">RTK GNSS FIX</option>
                 <option value="MANUAL_TAPE">Manual Survey Tape</option>
               </select>
             </div>
-            <input
-              required
-              value={newTitleAr}
-              onChange={(e) => setNewTitleAr(e.target.value)}
-              placeholder="العنوان بالعربية"
-              className="w-full rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-white"
-            />
-            <input
-              required
-              value={newTitleEn}
-              onChange={(e) => setNewTitleEn(e.target.value)}
-              placeholder="English Title"
-              className="w-full rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-white"
-            />
-            <input
-              required
-              value={newEngineer}
-              onChange={(e) => setNewEngineer(e.target.value)}
-              placeholder="Engineer Name"
-              className="w-full rounded-xl border border-[#243247] bg-[#080C12] px-3 py-2 text-white"
-            />
+            <input required value={newTitleAr} onChange={(e) => setNewTitleAr(e.target.value)} placeholder="العنوان بالعربية" className="sm-input w-full px-3 py-2" />
+            <input required value={newTitleEn} onChange={(e) => setNewTitleEn(e.target.value)} placeholder="English Title" className="sm-input w-full px-3 py-2" />
+            <input required value={newEngineer} onChange={(e) => setNewEngineer(e.target.value)} placeholder="Engineer Name" className="sm-input w-full px-3 py-2" />
             <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => newSessionDialogRef.current?.close()}
-                className="rounded-xl border border-[#243247] px-4 py-2 font-semibold text-slate-300"
-              >
+              <button type="button" onClick={() => newSessionDialogRef.current?.close()} className="rounded-lg border border-[var(--border-main)] px-4 py-2 font-semibold text-[var(--ink-secondary)]">
                 {tText(lang, "إلغاء", "Cancel")}
               </button>
-              <button type="submit" className="rounded-xl bg-amber-500 px-4 py-2 font-bold text-slate-950">
+              <button type="submit" className="rounded-lg bg-[var(--accent-laser)] px-4 py-2 font-bold text-white">
                 {tText(lang, "إنشاء الجلسة", "Create")}
               </button>
             </div>

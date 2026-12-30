@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.SumerMeasure" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#0A0F17</item>
-        <item name="android:navigationBarColor">#0A0F17</item>
+    <style name="Theme.SumerMeasure" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

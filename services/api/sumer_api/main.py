@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .db import db_connection, init_db
-from .routers import calc, exports, hierarchy, sessions, sync
+from .routers import calc, exports, hierarchy, sessions, sync, vision
 from .seed import seed_demo_data_if_empty
 
 
@@ -22,8 +22,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Sumer Measure — Intelligent Engineering Survey & Measurement API",
-    version="0.1.0",
-    description="Deterministic engineering calculation engine, hierarchical project storage, offline sync, and CAD/BOQ export API.",
+    version="0.2.0",
+    description="Deterministic engineering calculation engine, OpenCV boundary/object analysis, persistent spatial surveying, offline sync, and CAD/BOQ export API.",
     lifespan=lifespan,
 )
 
@@ -38,6 +38,7 @@ app.add_middleware(
 app.include_router(hierarchy.router)
 app.include_router(sessions.router)
 app.include_router(calc.router)
+app.include_router(vision.router)
 app.include_router(exports.router)
 app.include_router(exports.download_router)
 app.include_router(sync.router)

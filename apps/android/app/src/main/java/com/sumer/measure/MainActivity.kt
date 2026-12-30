@@ -1,29 +1,34 @@
 package com.sumer.measure
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Architecture
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -35,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,13 +49,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.sumer.measure.data.LocalSurveyStore
 import com.sumer.measure.engine.EngineeringCalc
 import com.sumer.measure.engine.MeasurementMethod
@@ -58,13 +70,8 @@ import com.sumer.measure.ui.screens.ArCameraScreen
 import com.sumer.measure.ui.screens.BoqAndQcScreen
 import com.sumer.measure.ui.screens.SidewalkStationsScreen
 import com.sumer.measure.ui.screens.SmartPlanScreen
-import com.sumer.measure.ui.theme.BorderSubtle
-import com.sumer.measure.ui.theme.InkPrimary
-import com.sumer.measure.ui.theme.InkSecondary
-import com.sumer.measure.ui.theme.ObsidianBg
-import com.sumer.measure.ui.theme.PrecisionAmber
 import com.sumer.measure.ui.theme.SumerMeasureTheme
-import com.sumer.measure.ui.theme.SurfaceCard
+import com.sumer.measure.ui.theme.SumerTheme
 
 private data class NavTab(val labelAr: String, val labelEn: String, val icon: ImageVector)
 
@@ -87,9 +94,29 @@ class MainActivity : ComponentActivity() {
         val store = LocalSurveyStore(this)
 
         setContent {
-            SumerMeasureTheme {
+            // Swiss Industrial Daylight Mode by default + 1-tap True OLED Dark toggle
+            var isDarkMode by remember { mutableStateOf(false) }
+
+            SumerMeasureTheme(darkTheme = isDarkMode) {
+                val pal = SumerTheme.palette
+                val view = LocalView.current
+                if (!view.isInEditMode) {
+                    SideEffect {
+                        val window = (view.context as Activity).window
+                        @Suppress("DEPRECATION")
+                        window.statusBarColor = pal.bgSurface.toArgb()
+                        @Suppress("DEPRECATION")
+                        window.navigationBarColor = pal.bgSurface.toArgb()
+                        val insetsController = WindowCompat.getInsetsController(window, view)
+                        insetsController.isAppearanceLightStatusBars = !isDarkMode
+                        insetsController.isAppearanceLightNavigationBars = !isDarkMode
+                    }
+                }
+
                 SumerMeasureApp(
                     store = store,
+                    isDarkMode = isDarkMode,
+                    onToggleDarkMode = { isDarkMode = !isDarkMode },
                     hasCameraPermission = cameraPermissionState.value,
                     onRequestCamera = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) }
                 )
@@ -102,11 +129,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SumerMeasureApp(
     store: LocalSurveyStore,
+    isDarkMode: Boolean,
+    onToggleDarkMode: () -> Unit,
     hasCameraPermission: Boolean,
     onRequestCamera: () -> Unit
 ) {
+    val pal = SumerTheme.palette
     var isArabic by remember { mutableStateOf(true) }
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=AR Camera, 1=Stations, 2=Smart Plan, 3=BOQ & QC
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=AR Camera, 1=Stations, 2=CAD Plan, 3=BOQ & QC
     var stations by remember { mutableStateOf(store.getStations()) }
     var exclusions by remember { mutableStateOf(store.getExclusions()) }
 
@@ -116,9 +146,9 @@ private fun SumerMeasureApp(
 
     val tabs = remember {
         listOf(
-            NavTab("كاميرا AR", "AR Measure", Icons.Rounded.CameraAlt),
-            NavTab("الذرعات", "Stations", Icons.Rounded.Straighten),
-            NavTab("المخطط", "2D Plan", Icons.Rounded.Architecture),
+            NavTab("كاميرا AR", "AR Cam", Icons.Rounded.CameraAlt),
+            NavTab("الذرعات", "Survey", Icons.Rounded.Straighten),
+            NavTab("المخطط", "CAD 2D", Icons.Rounded.Architecture),
             NavTab("الكميات", "BOQ & QC", Icons.Rounded.Calculate)
         )
     }
@@ -127,99 +157,121 @@ private fun SumerMeasureApp(
         LocalLayoutDirection provides if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
     ) {
         Scaffold(
-            containerColor = ObsidianBg,
+            containerColor = pal.bgCanvas,
             topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = SurfaceCard,
-                        titleContentColor = InkPrimary
-                    ),
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(PrecisionAmber.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
+                Column {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = pal.bgSurface,
+                            titleContentColor = pal.inkPrimary
+                        ),
+                        title = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.sumer_logo),
+                                    contentDescription = "Sumer Measure Logo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .border(1.dp, pal.borderMain, RoundedCornerShape(9.dp))
+                                )
+                                Column {
+                                    Text(
+                                        text = if (isArabic) "سومر ميجر" else "Sumer Measure",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        color = pal.inkPrimary
+                                    )
+                                    Text(
+                                        text = if (isArabic) "SES-KRD-001 · شارع 62 التجاري" else "SES-KRD-001 · Street 62",
+                                        fontSize = 11.sp,
+                                        color = pal.inkSecondary
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            // 1-Tap Daylight / OLED Dark Mode Switch
+                            IconButton(onClick = onToggleDarkMode) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Straighten,
-                                    contentDescription = null,
-                                    tint = PrecisionAmber,
-                                    modifier = Modifier.size(20.dp)
+                                    imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = if (isDarkMode) "Daylight Mode" else "OLED Dark Mode",
+                                    tint = if (isDarkMode) pal.warningAmber else pal.inkPrimary
                                 )
                             }
-                            Column {
-                                Text(
-                                    text = if (isArabic) "سومر ميجر" else "Sumer Measure",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                    color = InkPrimary
-                                )
-                                Text(
-                                    text = if (isArabic) "شارع 62 — الكرادة (SES-KRD-001)" else "Street 62 — Al-Karrada",
-                                    fontSize = 11.sp,
-                                    color = InkSecondary
+                            IconButton(onClick = { isArabic = !isArabic }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Language,
+                                    contentDescription = "Switch Language",
+                                    tint = pal.inkPrimary
                                 )
                             }
                         }
-                    },
-                    actions = {
-                        IconButton(onClick = { isArabic = !isArabic }) {
-                            Icon(Icons.Rounded.Language, contentDescription = "Switch Language", tint = InkPrimary)
-                        }
-                    }
-                )
+                    )
+                    HorizontalDivider(color = pal.borderMain, thickness = 1.dp)
+                }
             },
             bottomBar = {
-                NavigationBar(
-                    containerColor = SurfaceCard,
-                    tonalElevation = 0.dp
-                ) {
-                    tabs.forEachIndexed { idx, tab ->
-                        val active = selectedTab == idx
-                        NavigationBarItem(
-                            selected = active,
-                            onClick = { selectedTab = idx },
-                            icon = {
-                                if (idx == 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(if (active) PrecisionAmber else BorderSubtle),
-                                        contentAlignment = Alignment.Center
-                                    ) {
+                Column {
+                    HorizontalDivider(color = pal.borderMain, thickness = 1.dp)
+                    NavigationBar(
+                        containerColor = pal.bgSurface,
+                        tonalElevation = 0.dp
+                    ) {
+                        tabs.forEachIndexed { idx, tab ->
+                            val active = selectedTab == idx
+                            NavigationBarItem(
+                                selected = active,
+                                onClick = { selectedTab = idx },
+                                icon = {
+                                    if (idx == 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(CircleShape)
+                                                .background(if (active) pal.accentLaser else pal.bgSubtle)
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = if (active) pal.accentLaser else pal.borderMain,
+                                                    shape = CircleShape
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = tab.icon,
+                                                contentDescription = null,
+                                                tint = if (active) Color.White else pal.accentLaser,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    } else {
                                         Icon(
                                             imageVector = tab.icon,
                                             contentDescription = null,
-                                            tint = if (active) ObsidianBg else InkPrimary,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     }
-                                } else {
-                                    Icon(imageVector = tab.icon, contentDescription = null)
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = if (isArabic) tab.labelAr else tab.labelEn,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                },
+                                label = {
+                                    Text(
+                                        text = if (isArabic) tab.labelAr else tab.labelEn,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = pal.accentLaser,
+                                    selectedTextColor = if (idx == 0) pal.accentLaser else pal.inkPrimary,
+                                    unselectedIconColor = pal.inkMuted,
+                                    unselectedTextColor = pal.inkMuted,
+                                    indicatorColor = Color.Transparent
                                 )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = PrecisionAmber,
-                                selectedTextColor = PrecisionAmber,
-                                unselectedIconColor = InkSecondary,
-                                unselectedTextColor = InkSecondary,
-                                indicatorColor = ObsidianBg
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -237,7 +289,7 @@ private fun SumerMeasureApp(
                                     stationM = staM,
                                     widthM = widthM,
                                     method = method,
-                                    note = "ARCore Capture"
+                                    note = if (method == MeasurementMethod.BLUETOOTH_LASER) "Laser Projection" else "ARCore Capture"
                                 )
                             )
                             stations = store.getStations()

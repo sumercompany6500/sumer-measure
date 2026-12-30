@@ -14,11 +14,13 @@
 
     <application
         android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.SumerMeasure">
 
-        <!-- AR Optional: unlocks full ARCore + Raw Depth on Samsung Galaxy S24 Ultra while degrading gracefully on Tier 0 devices -->
+        <!-- AR Optional: unlocks full ARCore + Depth/Raw Depth API on Samsung Galaxy S24 Ultra -->
         <meta-data
             android:name="com.google.ar.core"
             android:value="optional" />

@@ -21,16 +21,54 @@ import com.sumer.measure.engine.Vec3
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.hypot
+import kotlin.math.sqrt
+
+enum class DetectedSurfaceKind(val labelAr: String, val labelEn: String) {
+    FLOOR_HORIZONTAL("أرضية أفقية", "Floor / Horizontal"),
+    CEILING_HORIZONTAL("سقف أفقي", "Ceiling"),
+    WALL_VERTICAL("جدار عمودي", "Vertical Wall"),
+    INCLINED_SURFACE("سطح مائل", "Inclined Surface"),
+    SCANNING("جاري المسح", "Scanning")
+}
 
 data class ProjectedAnchor2D(
     val xPx: Float,
     val yPx: Float,
     val visible: Boolean,
-    val world: Vec3
+    val world: Vec3,
+    val reliable: Boolean
+)
+
+/**
+ * A persistent spatially-anchored measurement that stays fixed in 3D physical space
+ * even when the camera rotates, moves away, and returns.
+ */
+data class PersistentMeasurementOverlay(
+    val id: String,
+    val label: String,
+    val mode: ArMeasureMode,
+    val valueText: String,
+    val numericMeters: Double,
+    val areaM2: Double?,
+    val locked: Boolean,
+    val reliable: Boolean,
+    val projectedPoints: List<ProjectedAnchor2D>
+)
+
+private data class StoredAnchorGroup(
+    val id: String,
+    val label: String,
+    val mode: ArMeasureMode,
+    val anchors: List<Anchor>,
+    var locked: Boolean = false
 )
 
 data class ArLiveSnapshot(
@@ -39,9 +77,16 @@ data class ArLiveSnapshot(
     val rawDepthSupported: Boolean = false,
     val isTracking: Boolean = false,
     val surfaceLocked: Boolean = false,
+    val detectedSurface: DetectedSurfaceKind = DetectedSurfaceKind.SCANNING,
+    val surfaceTiltDeg: Double = 0.0,
+    val suggestedPlaneExtentM: Pair<Double, Double>? = null,
     val hitSourceLabel: String = "Scanning",
     val anchorCount: Int = 0,
     val projectedAnchors: List<ProjectedAnchor2D> = emptyList(),
+    val persistentMeasurements: List<PersistentMeasurementOverlay> = emptyList(),
+    val allAnchorsReliable: Boolean = true,
+    val walkedOdometryM: Double = 0.0,
+    val driftWarningActive: Boolean = false,
     val segmentDistancesM: List<Double> = emptyList(),
     val previewDistanceM: Double? = null,
     val lastCompletedDistanceM: Double? = null,
@@ -51,12 +96,13 @@ data class ArLiveSnapshot(
 )
 
 /**
- * Real Google ARCore + OpenGL ES 2.0 Measurement Controller tailored for Samsung Galaxy S24 Ultra.
+ * Upgraded Google ARCore + OpenGL ES 2.0 Spatial Measurement Controller for Samsung Galaxy S24 Ultra.
  *
- * - Renders live camera feed via GL_TEXTURE_EXTERNAL_OES.
- * - Enables ARCore Depth API / Raw Depth API whenever supported by hardware.
- * - Strictly gates capture on Camera TrackingState.TRACKING.
- * - Projects 3D world Anchor coordinates into 2D screen coordinates for crisp Apple Measure-style overlays.
+ * Capabilities:
+ * - Automatic surface detection (floor, ceiling, vertical walls, inclined planes + tilt angle).
+ * - Persistent 3D ARCore Anchor groups that remain stationary as the camera pans/walks away & returns.
+ * - Real-time anchor reliability monitoring & strict capture lock when tracking is lost.
+ * - Walking odometry & 15 m drift warning guard for long-distance sidewalk surveying.
  */
 class ArCoreMeasurementController(
     private val activity: Activity,
@@ -79,21 +125,23 @@ class ArCoreMeasurementController(
             put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
             position(0)
         }
-    private val texCoords: FloatBuffer = ByteBuffer.allocateDirect(8 * 4)
-        .order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
-            put(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
-            position(0)
-        }
     private val transformedTexCoords: FloatBuffer = ByteBuffer.allocateDirect(8 * 4)
         .order(ByteOrder.nativeOrder()).asFloatBuffer()
 
-    private val anchors = CopyOnWriteArrayList<Anchor>()
+    // Active measurement anchors + Persistent locked measurement groups
+    private val activeAnchors = CopyOnWriteArrayList<Anchor>()
+    private val persistentGroups = CopyOnWriteArrayList<StoredAnchorGroup>()
+
     private val captureRequested = AtomicBoolean(false)
     private val undoRequested = AtomicBoolean(false)
     private val clearRequested = AtomicBoolean(false)
+    private val commitGroupRequested = AtomicBoolean(false)
+
     @Volatile var currentMode: ArMeasureMode = ArMeasureMode.SIDEWALK_WIDTH
     private var trackingLossCounter = 0
     private var wasTracking = false
+    private var lastCameraPos: Vec3? = null
+    private var cumulativeWalkM = 0.0
 
     private val viewMatrix = FloatArray(16)
     private val projMatrix = FloatArray(16)
@@ -110,15 +158,14 @@ class ArCoreMeasurementController(
                 onSnapshot(
                     ArLiveSnapshot(
                         arCoreAvailable = false,
-                        errorMessage = "ARCore غير مدعوم على هذا الجهاز؛ يمكنك استخدام القياس اليدوي أو الليزر."
+                        errorMessage = "ARCore غير مدعوم على هذا الجهاز؛ استخدم الليزر أو القياس اليدوي."
                     )
                 )
                 return
             }
             val installStatus = ArCoreApk.getInstance().requestInstall(activity, true)
-            if (installStatus == ArCoreApk.InstallStatus.INSTALL_REQUESTED) {
-                return
-            }
+            if (installStatus == ArCoreApk.InstallStatus.INSTALL_REQUESTED) return
+
             val newSession = Session(activity)
             val config = Config(newSession).apply {
                 focusMode = Config.FocusMode.AUTO
@@ -139,33 +186,37 @@ class ArCoreMeasurementController(
             onSnapshot(
                 ArLiveSnapshot(
                     arCoreAvailable = false,
-                    errorMessage = e.localizedMessage ?: "تعذر تهيئة جلسة ARCore"
+                    errorMessage = e.localizedMessage ?: "تعذر تشغيل ARCore"
                 )
             )
         }
     }
 
-    fun pauseSession() {
-        runCatching { session?.pause() }
-    }
+    fun pauseSession() = runCatching { session?.pause() }.let {}
 
     fun destroySession() {
-        anchors.forEach { runCatching { it.detach() } }
-        anchors.clear()
+        activeAnchors.forEach { runCatching { it.detach() } }
+        activeAnchors.clear()
+        persistentGroups.forEach { g -> g.anchors.forEach { runCatching { it.detach() } } }
+        persistentGroups.clear()
         runCatching { session?.close() }
         session = null
     }
 
-    fun requestPlacePoint() {
-        captureRequested.set(true)
+    fun requestPlacePoint() { captureRequested.set(true) }
+    fun requestUndo() { undoRequested.set(true) }
+    fun requestClear() { clearRequested.set(true) }
+    fun requestPersistActiveMeasurement() { commitGroupRequested.set(true) }
+
+    fun toggleLockPersistent(id: String) {
+        persistentGroups.firstOrNull { it.id == id }?.let { it.locked = !it.locked }
     }
 
-    fun requestUndo() {
-        undoRequested.set(true)
-    }
-
-    fun requestClear() {
-        clearRequested.set(true)
+    fun deletePersistent(id: String) {
+        val target = persistentGroups.firstOrNull { it.id == id } ?: return
+        if (target.locked) return
+        target.anchors.forEach { runCatching { it.detach() } }
+        persistentGroups.remove(target)
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -185,10 +236,7 @@ class ArCoreMeasurementController(
             attribute vec4 a_Position;
             attribute vec2 a_TexCoord;
             varying vec2 v_TexCoord;
-            void main() {
-                gl_Position = a_Position;
-                v_TexCoord = a_TexCoord;
-            }
+            void main() { gl_Position = a_Position; v_TexCoord = a_TexCoord; }
             """.trimIndent()
         )
         val fShader = compileShader(
@@ -198,9 +246,7 @@ class ArCoreMeasurementController(
             precision mediump float;
             varying vec2 v_TexCoord;
             uniform samplerExternalOES u_Texture;
-            void main() {
-                gl_FragColor = texture2D(u_Texture, v_TexCoord);
-            }
+            void main() { gl_FragColor = texture2D(u_Texture, v_TexCoord); }
             """.trimIndent()
         )
         programId = GLES20.glCreateProgram()
@@ -235,33 +281,55 @@ class ArCoreMeasurementController(
             drawCameraBackground(frame)
 
             if (clearRequested.getAndSet(false)) {
-                anchors.forEach { runCatching { it.detach() } }
-                anchors.clear()
+                activeAnchors.forEach { runCatching { it.detach() } }
+                activeAnchors.clear()
             }
-            if (undoRequested.getAndSet(false) && anchors.isNotEmpty()) {
-                val removed = anchors.removeAt(anchors.lastIndex)
+            if (undoRequested.getAndSet(false) && activeAnchors.isNotEmpty()) {
+                val removed = activeAnchors.removeAt(activeAnchors.lastIndex)
                 runCatching { removed.detach() }
+            }
+            if (commitGroupRequested.getAndSet(false) && activeAnchors.size >= 2) {
+                persistentGroups.add(
+                    StoredAnchorGroup(
+                        id = UUID.randomUUID().toString().take(8),
+                        label = "M-${persistentGroups.size + 1}",
+                        mode = currentMode,
+                        anchors = activeAnchors.toList(),
+                        locked = false
+                    )
+                )
+                activeAnchors.clear()
             }
 
             val camera = frame.camera
             val isTracking = camera.trackingState == TrackingState.TRACKING
-            if (wasTracking && !isTracking) {
-                trackingLossCounter += 1
-            }
+            if (wasTracking && !isTracking) trackingLossCounter += 1
             wasTracking = isTracking
+
+            // Real camera VIO walking odometry for long-distance drift awareness
+            if (isTracking) {
+                val cp = camera.pose
+                val curCam = Vec3(cp.tx(), cp.ty(), cp.tz())
+                lastCameraPos?.let { prev ->
+                    val step = hypot((curCam.x - prev.x).toDouble(), (curCam.z - prev.z).toDouble())
+                    if (step in 0.01..1.5) cumulativeWalkM += step
+                }
+                lastCameraPos = curCam
+            }
 
             camera.getViewMatrix(viewMatrix, 0)
             camera.getProjectionMatrix(projMatrix, 0, 0.1f, 100.0f)
             Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
             var surfaceLocked = false
+            var surfaceKind = DetectedSurfaceKind.SCANNING
+            var tiltDeg = 0.0
+            var planeExtent: Pair<Double, Double>? = null
             var hitSource = "Scanning"
             var reticleWorld: Vec3? = null
 
             if (isTracking) {
-                val cx = viewportWidth / 2f
-                val cy = viewportHeight / 2f
-                val hits = frame.hitTest(cx, cy)
+                val hits = frame.hitTest(viewportWidth / 2f, viewportHeight / 2f)
                 val bestHit = hits.firstOrNull { hit ->
                     val tr = hit.trackable
                     (tr is Plane && tr.isPoseInPolygon(hit.hitPose) && tr.trackingState == TrackingState.TRACKING) ||
@@ -270,50 +338,89 @@ class ArCoreMeasurementController(
 
                 if (bestHit != null) {
                     surfaceLocked = true
-                    hitSource = when (bestHit.trackable) {
-                        is DepthPoint -> "Raw Depth"
-                        is Plane -> "AR Plane"
-                        else -> "Feature Point"
-                    }
                     val hp = bestHit.hitPose
                     reticleWorld = Vec3(hp.tx(), hp.ty(), hp.tz())
 
-                    if (captureRequested.getAndSet(false)) {
-                        // In Sidewalk Width mode, keep 2 endpoints per width pair cleanly
-                        if (currentMode == ArMeasureMode.SIDEWALK_WIDTH && anchors.size >= 2) {
-                            anchors.forEach { runCatching { it.detach() } }
-                            anchors.clear()
+                    // Classify horizontal floor/ceiling, vertical wall, or inclined surface from surface normal
+                    val yAxis = hp.yAxis
+                    val normMag = sqrt((yAxis[0] * yAxis[0] + yAxis[1] * yAxis[1] + yAxis[2] * yAxis[2]).toDouble()).coerceAtLeast(1e-6)
+                    val ny = yAxis[1] / normMag
+                    tiltDeg = Math.toDegrees(acos(abs(ny).coerceIn(0.0, 1.0)))
+
+                    val tr = bestHit.trackable
+                    if (tr is Plane) {
+                        hitSource = "AR Plane"
+                        planeExtent = Pair(tr.extentX.toDouble(), tr.extentZ.toDouble())
+                        surfaceKind = when (tr.type) {
+                            Plane.Type.HORIZONTAL_UPWARD_FACING -> DetectedSurfaceKind.FLOOR_HORIZONTAL
+                            Plane.Type.HORIZONTAL_DOWNWARD_FACING -> DetectedSurfaceKind.CEILING_HORIZONTAL
+                            Plane.Type.VERTICAL -> DetectedSurfaceKind.WALL_VERTICAL
                         }
-                        anchors.add(bestHit.createAnchor())
+                    } else {
+                        hitSource = if (tr is DepthPoint) "Raw Depth" else "Feature Point"
+                        surfaceKind = when {
+                            tiltDeg <= 8.0 -> if (ny >= 0) DetectedSurfaceKind.FLOOR_HORIZONTAL else DetectedSurfaceKind.CEILING_HORIZONTAL
+                            abs(90.0 - tiltDeg) <= 8.0 -> DetectedSurfaceKind.WALL_VERTICAL
+                            else -> DetectedSurfaceKind.INCLINED_SURFACE
+                        }
+                    }
+
+                    if (captureRequested.getAndSet(false)) {
+                        if (currentMode == ArMeasureMode.SIDEWALK_WIDTH && activeAnchors.size >= 2) {
+                            // Auto-persist previous width pair before starting next width station
+                            persistentGroups.add(
+                                StoredAnchorGroup(
+                                    id = UUID.randomUUID().toString().take(8),
+                                    label = "W-${persistentGroups.size + 1}",
+                                    mode = currentMode,
+                                    anchors = activeAnchors.toList()
+                                )
+                            )
+                            activeAnchors.clear()
+                        }
+                        activeAnchors.add(bestHit.createAnchor())
                     }
                 } else {
                     captureRequested.set(false)
                 }
             } else {
-                // Strictly block invalid capture while tracking is lost
                 captureRequested.set(false)
             }
 
-            val projected = anchors.mapNotNull { anchor ->
-                if (anchor.trackingState != TrackingState.TRACKING) return@mapNotNull null
-                val p = anchor.pose
-                val world = Vec3(p.tx(), p.ty(), p.tz())
-                projectToScreen(world)
-            }
-
-            val worlds = projected.map { it.world }
+            val projectedActive = activeAnchors.map { projectAnchor(it) }
+            val activeWorlds = projectedActive.filter { it.reliable }.map { it.world }
             val segDists = mutableListOf<Double>()
-            for (i in 0 until worlds.size - 1) {
-                segDists.add(computeModeDistance(worlds[i], worlds[i + 1]))
+            for (i in 0 until activeWorlds.size - 1) {
+                segDists.add(computeModeDistance(currentMode, activeWorlds[i], activeWorlds[i + 1]))
             }
-
-            val previewDist = if (worlds.isNotEmpty() && reticleWorld != null) {
-                computeModeDistance(worlds.last(), reticleWorld)
+            val previewDist = if (activeWorlds.isNotEmpty() && reticleWorld != null) {
+                computeModeDistance(currentMode, activeWorlds.last(), reticleWorld)
+            } else null
+            val polygonArea = if (currentMode == ArMeasureMode.POLYGON_AREA && activeWorlds.size >= 3) {
+                EngineeringCalc.polygonAreaXZ(activeWorlds)
             } else null
 
-            val polygonArea = if (currentMode == ArMeasureMode.POLYGON_AREA && worlds.size >= 3) {
-                EngineeringCalc.polygonAreaXZ(worlds)
-            } else null
+            // Project all persistent spatially-anchored measurement groups (stay fixed in world space!)
+            var allReliable = isTracking
+            val persistentOverlays = persistentGroups.map { grp ->
+                val projPts = grp.anchors.map { projectAnchor(it) }
+                val grpReliable = isTracking && projPts.all { it.reliable }
+                if (!grpReliable) allReliable = false
+                val wPts = projPts.map { it.world }
+                val dist = if (wPts.size >= 2) computeModeDistance(grp.mode, wPts.first(), wPts.last()) else 0.0
+                val area = if (grp.mode == ArMeasureMode.POLYGON_AREA && wPts.size >= 3) EngineeringCalc.polygonAreaXZ(wPts) else null
+                PersistentMeasurementOverlay(
+                    id = grp.id,
+                    label = grp.label,
+                    mode = grp.mode,
+                    valueText = if (area != null) String.format("%.2f m²", area) else String.format("%.2f m", dist),
+                    numericMeters = dist,
+                    areaM2 = area,
+                    locked = grp.locked,
+                    reliable = grpReliable,
+                    projectedPoints = projPts
+                )
+            }
 
             onSnapshot(
                 ArLiveSnapshot(
@@ -322,9 +429,16 @@ class ArCoreMeasurementController(
                     rawDepthSupported = rawDepthSupported,
                     isTracking = isTracking,
                     surfaceLocked = surfaceLocked,
+                    detectedSurface = surfaceKind,
+                    surfaceTiltDeg = tiltDeg,
+                    suggestedPlaneExtentM = planeExtent,
                     hitSourceLabel = hitSource,
-                    anchorCount = worlds.size,
-                    projectedAnchors = projected,
+                    anchorCount = activeWorlds.size,
+                    projectedAnchors = projectedActive,
+                    persistentMeasurements = persistentOverlays,
+                    allAnchorsReliable = allReliable,
+                    walkedOdometryM = cumulativeWalkM,
+                    driftWarningActive = cumulativeWalkM > 15.0,
                     segmentDistancesM = segDists,
                     previewDistanceM = previewDist,
                     lastCompletedDistanceM = segDists.lastOrNull(),
@@ -333,29 +447,32 @@ class ArCoreMeasurementController(
                 )
             )
         } catch (_: Exception) {
-            // Keep GL loop resilient on lifecycle transitions
+            // Resilient GL frame loop
         }
     }
 
-    private fun computeModeDistance(a: Vec3, b: Vec3): Double = when (currentMode) {
+    private fun computeModeDistance(mode: ArMeasureMode, a: Vec3, b: Vec3): Double = when (mode) {
         ArMeasureMode.HEIGHT_WALL -> EngineeringCalc.verticalHeightY(a, b)
         ArMeasureMode.SIDEWALK_WIDTH -> EngineeringCalc.horizontalDistanceXZ(a, b)
         else -> EngineeringCalc.distance3D(a, b)
     }
 
-    private fun projectToScreen(world: Vec3): ProjectedAnchor2D {
+    private fun projectAnchor(anchor: Anchor): ProjectedAnchor2D {
+        val reliable = anchor.trackingState == TrackingState.TRACKING
+        val p = anchor.pose
+        val world = Vec3(p.tx(), p.ty(), p.tz())
         val worldVec = floatArrayOf(world.x, world.y, world.z, 1f)
         val clip = FloatArray(4)
         Matrix.multiplyMV(clip, 0, vpMatrix, 0, worldVec, 0)
         if (clip[3] <= 0.001f) {
-            return ProjectedAnchor2D(0f, 0f, false, world)
+            return ProjectedAnchor2D(0f, 0f, false, world, reliable)
         }
         val ndcX = clip[0] / clip[3]
         val ndcY = clip[1] / clip[3]
         val xPx = (ndcX + 1f) * 0.5f * viewportWidth
         val yPx = (1f - ndcY) * 0.5f * viewportHeight
         val visible = ndcX in -1.2f..1.2f && ndcY in -1.2f..1.2f
-        return ProjectedAnchor2D(xPx, yPx, visible, world)
+        return ProjectedAnchor2D(xPx, yPx, visible, world, reliable)
     }
 
     private fun drawCameraBackground(frame: Frame) {
